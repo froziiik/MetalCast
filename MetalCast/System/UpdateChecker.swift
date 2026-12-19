@@ -6,10 +6,10 @@ struct GitHubReleaseInfo: Decodable, Sendable {
     let html_url: String
 }
 
-/// Checks GitHub Releases (`froziiik/CastMetal`) for newer versions on demand.
+/// Checks GitHub Releases (`froziiik/MetalCast`) for newer versions on demand.
 @MainActor
 enum UpdateChecker {
-    private static let latestReleaseAPI = URL(string: "https://api.github.com/repos/froziiik/CastMetal/releases/latest")!
+    private static let latestReleaseAPI = URL(string: "https://api.github.com/repos/froziiik/MetalCast/releases/latest")!
 
     static func currentAppVersion() -> String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
@@ -35,7 +35,7 @@ enum UpdateChecker {
 
     static func checkForUpdates() async {
         var request = URLRequest(url: latestReleaseAPI)
-        request.setValue("CastMetal/\(currentAppVersion())", forHTTPHeaderField: "User-Agent")
+        request.setValue("MetalCast/\(currentAppVersion())", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 10
 
         do {
@@ -45,7 +45,7 @@ enum UpdateChecker {
 
             let alert = NSAlert()
             if isNewer(remote: release.tag_name, current: current) {
-                alert.messageText = "CastMetal \(release.tag_name) is Available"
+                alert.messageText = "MetalCast \(release.tag_name) is Available"
                 alert.informativeText = "You are currently running version \(current). Open GitHub Releases to download the latest universal DMG."
                 alert.alertStyle = .informational
                 alert.addButton(withTitle: "Download Update")
@@ -55,7 +55,7 @@ enum UpdateChecker {
                     NSWorkspace.shared.open(url)
                 }
             } else {
-                alert.messageText = "CastMetal is Up to Date"
+                alert.messageText = "MetalCast is Up to Date"
                 alert.informativeText = "You are running the latest version (\(current))."
                 alert.alertStyle = .informational
                 alert.addButton(withTitle: "OK")

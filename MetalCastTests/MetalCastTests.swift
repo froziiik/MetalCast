@@ -1,9 +1,9 @@
 import Foundation
 import Metal
 import XCTest
-@testable import CastMetal
+@testable import MetalCast
 
-final class CastMetalTests: XCTestCase {
+final class MetalCastTests: XCTestCase {
 
     func testAudioRingBufferZeroDelayAndGain() {
         let buffer = AudioDelayRingBuffer(sampleRate: 48_000)
@@ -74,7 +74,7 @@ final class CastMetalTests: XCTestCase {
 
     @MainActor
     func testProfileStorePersistenceAndDefaults() {
-        let suiteName = "com.castmetal.tests.\(UUID().uuidString)"
+        let suiteName = "com.metalcast.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
@@ -248,7 +248,7 @@ final class CastMetalTests: XCTestCase {
 
     @MainActor
     func testDeviceBlacklistStorePersistenceAndRestore() {
-        let suiteName = "com.castmetal.tests.blacklist.\(UUID().uuidString)"
+        let suiteName = "com.metalcast.tests.blacklist.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 

@@ -1,25 +1,25 @@
 <div align="center">
 
-<img src="docs/icon.png" width="128" height="128" alt="CastMetal App Icon" />
+<img src="docs/icon.png" width="128" height="128" alt="MetalCast App Icon" />
 
-# CastMetal
+# MetalCast
 
 **Zero-latency native macOS HDMI / UVC capture card monitor with MetalFX upscaling, adaptive motion-compensated frame generation, and XDR highlight boost.**
 
-[![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://github.com/froziiik/CastMetal/releases/latest)
-[![Universal](https://img.shields.io/badge/Arch-Apple%20Silicon%20%26%20Intel-111111?style=flat-square)](https://github.com/froziiik/CastMetal/releases/latest)
+[![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://github.com/froziiik/MetalCast/releases/latest)
+[![Universal](https://img.shields.io/badge/Arch-Apple%20Silicon%20%26%20Intel-111111?style=flat-square)](https://github.com/froziiik/MetalCast/releases/latest)
 [![Swift 6](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
 [![Metal](https://img.shields.io/badge/GPU-Metal%20%26%20MetalFX-5E5CE6?style=flat-square)](https://developer.apple.com/metal/)
-[![Release](https://img.shields.io/github/v/release/froziiik/CastMetal?style=flat-square&color=30D158)](https://github.com/froziiik/CastMetal/releases/latest)
+[![Release](https://img.shields.io/github/v/release/froziiik/MetalCast?style=flat-square&color=30D158)](https://github.com/froziiik/MetalCast/releases/latest)
 [![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0-orange?style=flat-square)](LICENSE)
 
-[Download Latest](https://github.com/froziiik/CastMetal/releases/latest) · [Features](#features) · [Architecture](#pipeline) · [Shortcuts](#keyboard-shortcuts) · [Build from Source](#building-from-source)
+[Download Latest](https://github.com/froziiik/MetalCast/releases/latest) · [Features](#features) · [Architecture](#pipeline) · [Shortcuts](#keyboard-shortcuts) · [Build from Source](#building-from-source)
 
 </div>
 
 ---
 
-CastMetal turns your MacBook or Apple Silicon Mac into a dedicated, distraction-free external monitor for game consoles (Xbox, PlayStation, Switch) and HDMI sources. It bypasses bloated capture software and video encoding queues, mapping raw UVC frames straight into unified GPU memory for near-monitor latency.
+MetalCast turns your MacBook or Apple Silicon Mac into a dedicated, distraction-free external monitor for game consoles (Xbox, PlayStation, Switch) and HDMI sources. It bypasses bloated capture software and video encoding queues, mapping raw UVC frames straight into unified GPU memory for near-monitor latency.
 
 ## Features
 
@@ -79,39 +79,39 @@ flowchart LR
 | `⌘G` | Toggle Frame Generation |
 | `⌘\` | Toggle Live Before / After Split-Screen |
 | `⇧⌘R` | Start / Stop Full-Length Gameplay Recording (MP4) |
-| `⌘S` | Save Lossless PNG Screenshot (`~/Pictures/CastMetal/`) |
+| `⌘S` | Save Lossless PNG Screenshot (`~/Pictures/MetalCast/`) |
 | `⇧⌘C` | Copy Screenshot to Clipboard |
-| `⌘R` | Save 30s Replay Clip (`~/Movies/CastMetal/`) |
+| `⌘R` | Save 30s Replay Clip (`~/Movies/MetalCast/`) |
 | `⇧⌘M` | Mute / Unmute Audio |
 | `⌘1` / `⌘2` / `⌘3` | Switch Per-Game Profiles |
 
 ## Installation
 
-1. Download **CastMetal-1.1.2-macOS.dmg** (or `.zip`) from the [Releases](https://github.com/froziiik/CastMetal/releases/latest) page.
-2. Drag `CastMetal.app` into `/Applications`.
+1. Download **MetalCast-1.1.2-macOS.dmg** (or `.zip`) from the [Releases](https://github.com/froziiik/MetalCast/releases/latest) page.
+2. Drag `MetalCast.app` into `/Applications`.
 3. Because builds are ad-hoc signed, if macOS Gatekeeper blocks the first launch, run:
    ```bash
-   xattr -cr /Applications/CastMetal.app
+   xattr -cr /Applications/MetalCast.app
    ```
-   or right-click `CastMetal.app` → **Open**.
+   or right-click `MetalCast.app` → **Open**.
 
 ## Building from Source
 
 **Requirements:** macOS 14.0+, Xcode 16+ (Xcode 26/27 for `.icon` assets), and optionally [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```bash
-git clone https://github.com/froziiik/CastMetal.git
-cd CastMetal
-open CastMetal.xcodeproj
+git clone https://github.com/froziiik/MetalCast.git
+cd MetalCast
+open MetalCast.xcodeproj
 ```
 
 Run the test suite from the terminal:
 
 ```bash
-xcodebuild -project CastMetal.xcodeproj -scheme CastMetal -configuration Debug -destination 'platform=macOS' test
+xcodebuild -project MetalCast.xcodeproj -scheme MetalCast -configuration Debug -destination 'platform=macOS' test
 ```
 
 ## License
 
-CastMetal is licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)**.  
+MetalCast is licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)**.  
 You may use, modify, and share this software for personal, educational, or other noncommercial purposes. **Commercial use is not permitted.**

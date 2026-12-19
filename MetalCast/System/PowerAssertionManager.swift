@@ -18,7 +18,7 @@ final class PowerAssertionManager {
     private func acquireIfNeeded() {
         guard !isActive else { return }
         var id: IOPMAssertionID = 0
-        let reason = "CastMetal HDMI capture session active" as CFString
+        let reason = "MetalCast HDMI capture session active" as CFString
         let result = IOPMAssertionCreateWithName(
             kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
             IOPMAssertionLevel(kIOPMAssertionLevelOn),

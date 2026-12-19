@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Native macOS Settings window opened from the top bar (`MenuBarExtra` or `CastMetal ▸ Settings…` / `⌘,`).
+/// Native macOS Settings window opened from the top bar (`MenuBarExtra` or `MetalCast ▸ Settings…` / `⌘,`).
 struct SettingsView: View {
     @Bindable var captureManager: CaptureManager
     @Binding var hudSettings: HUDSettings

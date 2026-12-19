@@ -8,7 +8,7 @@ import os
 /// Handles instant lossless PNG screenshots from the rendered Metal texture
 /// and a rolling 30-second MP4 replay buffer via segmented `AVAssetWriter` chunks.
 final class CaptureRecorder: @unchecked Sendable {
-    private let writerQueue = DispatchQueue(label: "com.castmetal.replay.writer", qos: .utility)
+    private let writerQueue = DispatchQueue(label: "com.metalcast.replay.writer", qos: .utility)
     private let segmentDurationSeconds: Double = 5.0
     private let maxSegments: Int = 7 // 30–35 seconds rolling window
 
@@ -31,7 +31,7 @@ final class CaptureRecorder: @unchecked Sendable {
     private let tempDirectory: URL
 
     init() {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("CastMetalReplayBuffer", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MetalCastReplayBuffer", isDirectory: true)
         self.tempDirectory = dir
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
@@ -41,18 +41,18 @@ final class CaptureRecorder: @unchecked Sendable {
     static func savePNGScreenshot(from cgImage: CGImage) throws -> URL {
         let picturesDir = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser
-        let outputDir = picturesDir.appendingPathComponent("CastMetal", isDirectory: true)
+        let outputDir = picturesDir.appendingPathComponent("MetalCast", isDirectory: true)
         try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
 
-        let url = outputDir.appendingPathComponent("CastMetal_\(timestampString()).png")
+        let url = outputDir.appendingPathComponent("MetalCast_\(timestampString()).png")
         guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
-            throw NSError(domain: "CastMetal.Screenshot", code: 1, userInfo: [
+            throw NSError(domain: "MetalCast.Screenshot", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "Unable to create PNG image destination."
             ])
         }
         CGImageDestinationAddImage(dest, cgImage, nil)
         guard CGImageDestinationFinalize(dest) else {
-            throw NSError(domain: "CastMetal.Screenshot", code: 2, userInfo: [
+            throw NSError(domain: "MetalCast.Screenshot", code: 2, userInfo: [
                 NSLocalizedDescriptionKey: "Failed to write PNG screenshot."
             ])
         }
@@ -163,7 +163,7 @@ final class CaptureRecorder: @unchecked Sendable {
         }
     }
 
-    /// Exports the last ~30 seconds of buffered segments into `~/Movies/CastMetal/*.mp4`.
+    /// Exports the last ~30 seconds of buffered segments into `~/Movies/MetalCast/*.mp4`.
     /// When `discordCompact` is true, re-encodes with a 9.5 MB file-size cap for Discord (< 10 MB).
     func saveReplayClip(discordCompact: Bool = false) async throws -> URL {
         let segmentURLs: [URL] = await withCheckedContinuation { continuation in
@@ -179,14 +179,14 @@ final class CaptureRecorder: @unchecked Sendable {
         }
 
         guard !segmentURLs.isEmpty else {
-            throw NSError(domain: "CastMetal.Replay", code: 1, userInfo: [
+            throw NSError(domain: "MetalCast.Replay", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "Replay buffer is empty. Enable Replay Buffer and wait a few seconds."
             ])
         }
 
         let composition = AVMutableComposition()
         guard let compVideo = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
-            throw NSError(domain: "CastMetal.Replay", code: 2, userInfo: [
+            throw NSError(domain: "MetalCast.Replay", code: 2, userInfo: [
                 NSLocalizedDescriptionKey: "Failed to create composition video track."
             ])
         }
@@ -210,14 +210,14 @@ final class CaptureRecorder: @unchecked Sendable {
 
         let moviesDir = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser
-        let outputDir = moviesDir.appendingPathComponent("CastMetal", isDirectory: true)
+        let outputDir = moviesDir.appendingPathComponent("MetalCast", isDirectory: true)
         try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
 
-        let prefix = discordCompact ? "CastMetal_Discord_" : "CastMetal_Replay_"
+        let prefix = discordCompact ? "MetalCast_Discord_" : "MetalCast_Replay_"
         let outputURL = outputDir.appendingPathComponent("\(prefix)\(Self.timestampString()).mp4")
         let preset = discordCompact ? AVAssetExportPreset1280x720 : AVAssetExportPresetPassthrough
         guard let exporter = AVAssetExportSession(asset: composition, presetName: preset) else {
-            throw NSError(domain: "CastMetal.Replay", code: 3, userInfo: [
+            throw NSError(domain: "MetalCast.Replay", code: 3, userInfo: [
                 NSLocalizedDescriptionKey: "Unable to create MP4 export session."
             ])
         }
@@ -313,10 +313,10 @@ final class CaptureRecorder: @unchecked Sendable {
     private func setupFullRecordingWriter(width: Int, height: Int, startTime: CMTime) {
         let moviesDir = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser
-        let outputDir = moviesDir.appendingPathComponent("CastMetal", isDirectory: true)
+        let outputDir = moviesDir.appendingPathComponent("MetalCast", isDirectory: true)
         try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
 
-        let url = outputDir.appendingPathComponent("CastMetal_Recording_\(Self.timestampString()).mp4")
+        let url = outputDir.appendingPathComponent("MetalCast_Recording_\(Self.timestampString()).mp4")
         guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return }
 
         let videoSettings: [String: Any] = [

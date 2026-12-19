@@ -2,13 +2,13 @@ import AppKit
 import SwiftUI
 
 @main
-struct CastMetalApp: App {
+struct MetalCastApp: App {
     @State private var captureManager = CaptureManager()
     @State private var fullscreenController = BorderlessFullscreenController()
     @State private var hudSettings = HUDSettings.load()
 
     var body: some Scene {
-        WindowGroup("CastMetal", id: "viewer") {
+        WindowGroup("MetalCast", id: "viewer") {
             ContentView(
                 captureManager: captureManager,
                 fullscreenController: fullscreenController,
@@ -141,7 +141,7 @@ struct CastMetalApp: App {
 
         // Top Bar Menu (MenuBarExtra) — compact control hub for borderless viewer
         MenuBarExtra {
-            Text(captureManager.isRunning ? captureManager.activeFormatSummary : "CastMetal Idle")
+            Text(captureManager.isRunning ? captureManager.activeFormatSummary : "MetalCast Idle")
                 .font(.caption)
 
             Button("Show Viewer") {
@@ -213,14 +213,14 @@ struct CastMetalApp: App {
                 }
             }
 
-            Button("Quit CastMetal") {
+            Button("Quit MetalCast") {
                 NSApp.terminate(nil)
             }
             .keyboardShortcut("q", modifiers: .command)
         } label: {
             Image("MenuBarIcon")
                 .renderingMode(.template)
-                .accessibilityLabel("CastMetal")
+                .accessibilityLabel("MetalCast")
         }
     }
 

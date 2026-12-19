@@ -4,8 +4,8 @@ import Observation
 @MainActor
 @Observable
 final class ProfileStore {
-    private static let storageKey = "com.castmetal.profiles.v1"
-    private static let activeIDKey = "com.castmetal.activeProfileID.v1"
+    private static let storageKey = "com.metalcast.profiles.v1"
+    private static let activeIDKey = "com.metalcast.activeProfileID.v1"
 
     private let defaults: UserDefaults
 

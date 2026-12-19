@@ -1,6 +1,6 @@
-name: CastMetal
+name: MetalCast
 options:
-  bundleIdPrefix: com.castmetal
+  bundleIdPrefix: com.metalcast
   deploymentTarget:
     macOS: "14.0"
   xcodeVersion: "16.0"
@@ -10,7 +10,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     MACOSX_DEPLOYMENT_TARGET: "14.0"
-    PRODUCT_NAME: CastMetal
+    PRODUCT_NAME: MetalCast
     MARKETING_VERSION: "1.1.2"
     CURRENT_PROJECT_VERSION: "5"
     CODE_SIGN_STYLE: Automatic
@@ -19,36 +19,36 @@ settings:
     ENABLE_HARDENED_RUNTIME: YES
 
 targets:
-  CastMetal:
+  MetalCast:
     type: application
     platform: macOS
     sources:
-      - path: CastMetal
+      - path: MetalCast
         excludes:
           - Info.plist
-          - CastMetal.entitlements
+          - MetalCast.entitlements
     settings:
       base:
-        INFOPLIST_FILE: CastMetal/Info.plist
-        CODE_SIGN_ENTITLEMENTS: CastMetal/CastMetal.entitlements
-        PRODUCT_BUNDLE_IDENTIFIER: com.castmetal.app
+        INFOPLIST_FILE: MetalCast/Info.plist
+        CODE_SIGN_ENTITLEMENTS: MetalCast/MetalCast.entitlements
+        PRODUCT_BUNDLE_IDENTIFIER: com.metalcast.app
         COMBINE_HIDPI_IMAGES: YES
-        ASSETCATALOG_COMPILER_APPICON_NAME: CastMetal
+        ASSETCATALOG_COMPILER_APPICON_NAME: MetalCast
         ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
         SWIFT_STRICT_CONCURRENCY: complete
         ENABLE_DEBUG_DYLIB: NO
 
-  CastMetalTests:
+  MetalCastTests:
     type: bundle.unit-test
     platform: macOS
     sources:
-      - path: CastMetalTests
+      - path: MetalCastTests
     dependencies:
-      - target: CastMetal
+      - target: MetalCast
     settings:
       base:
-        PRODUCT_NAME: CastMetalTests
-        PRODUCT_BUNDLE_IDENTIFIER: com.castmetal.tests
+        PRODUCT_NAME: MetalCastTests
+        PRODUCT_BUNDLE_IDENTIFIER: com.metalcast.tests
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_STRICT_CONCURRENCY: complete
         ENABLE_DEBUG_DYLIB: NO

@@ -49,7 +49,7 @@ final class CaptureManager {
         }
     }
 
-    private static let audioOutputUIDKey = "com.castmetal.audioOutputUID.v1"
+    private static let audioOutputUIDKey = "com.metalcast.audioOutputUID.v1"
 
     private(set) var isRunning = false
     private(set) var isRecording = false
@@ -544,9 +544,9 @@ private final class CapturePipeline: NSObject,
     private let recorder: CaptureRecorder
 
     private let session = AVCaptureSession()
-    private let sessionQueue = DispatchQueue(label: "com.castmetal.capture.session", qos: .userInitiated)
-    private let videoOutputQueue = DispatchQueue(label: "com.castmetal.capture.video", qos: .userInteractive)
-    private let audioOutputQueue = DispatchQueue(label: "com.castmetal.capture.audio", qos: .userInteractive)
+    private let sessionQueue = DispatchQueue(label: "com.metalcast.capture.session", qos: .userInitiated)
+    private let videoOutputQueue = DispatchQueue(label: "com.metalcast.capture.video", qos: .userInteractive)
+    private let audioOutputQueue = DispatchQueue(label: "com.metalcast.capture.audio", qos: .userInteractive)
 
     private let videoOutput = AVCaptureVideoDataOutput()
     private let audioOutput = AVCaptureAudioDataOutput()

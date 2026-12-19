@@ -12,8 +12,8 @@ struct BlacklistedDevice: Codable, Identifiable, Equatable, Sendable {
 @MainActor
 @Observable
 final class DeviceBlacklistStore {
-    private static let videoKey = "com.castmetal.blacklist.video.v1"
-    private static let audioKey = "com.castmetal.blacklist.audio.v1"
+    private static let videoKey = "com.metalcast.blacklist.video.v1"
+    private static let audioKey = "com.metalcast.blacklist.audio.v1"
 
     private let defaults: UserDefaults
 

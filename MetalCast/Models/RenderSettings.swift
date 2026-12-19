@@ -236,7 +236,7 @@ struct HUDSettings: Codable, Equatable, Sendable {
     var showFrameTimeGraph: Bool = true
     var corner: HUDCorner = .topLeft
 
-    private static let storageKey = "com.castmetal.hudSettings.v1"
+    private static let storageKey = "com.metalcast.hudSettings.v1"
 
     static func load(from defaults: UserDefaults = .standard) -> HUDSettings {
         guard let data = defaults.data(forKey: storageKey),
