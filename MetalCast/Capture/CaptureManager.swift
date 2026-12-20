@@ -51,6 +51,19 @@ final class CaptureManager {
 
     private static let audioOutputUIDKey = "com.metalcast.audioOutputUID.v1"
 
+    var selectedVideoDeviceName: String? {
+        guard let selectedVideoDeviceID else { return nil }
+        return allVideoDevices.first(where: { $0.id == selectedVideoDeviceID })?.name
+    }
+
+    var selectedAudioOutputDeviceName: String {
+        guard let uid = selectedAudioOutputDeviceUID,
+              let device = audioOutputDevices.first(where: { $0.uid == uid }) else {
+            return "System Default"
+        }
+        return device.name
+    }
+
     private(set) var isRunning = false
     private(set) var isRecording = false
     private(set) var recordingElapsedSeconds = 0
@@ -88,7 +101,7 @@ final class CaptureManager {
         didSet {
             renderer?.updateSettings(settings)
             audioEngine.delayMs = settings.audioDelayMs
-            audioEngine.setEQPreset(settings.audioEQPreset)
+            audioEngine.setEQPreset(settings.audioEQPreset, customGains: settings.customEQGains)
             updateEffectiveAudioGain()
             updateEffectiveRenderPause()
         }
@@ -96,6 +109,7 @@ final class CaptureManager {
 
     let profileStore: ProfileStore
     let blacklistStore: DeviceBlacklistStore
+    let launchAtLogin: LaunchAtLoginManager
     let renderer: MetalVideoRenderer?
     private let audioEngine: DelayedAudioEngine
     private let recorder: CaptureRecorder
@@ -112,6 +126,7 @@ final class CaptureManager {
     ) {
         self.profileStore = profileStore
         self.blacklistStore = blacklistStore
+        self.launchAtLogin = LaunchAtLoginManager()
         let initialSettings = profileStore.activeProfile?.settings ?? RenderSettings()
         self.settings = initialSettings
 
@@ -127,7 +142,7 @@ final class CaptureManager {
 
         renderer?.updateSettings(initialSettings)
         audioEngine.delayMs = initialSettings.audioDelayMs
-        audioEngine.setEQPreset(initialSettings.audioEQPreset)
+        audioEngine.setEQPreset(initialSettings.audioEQPreset, customGains: initialSettings.customEQGains)
         audioEngine.gain = 1.0
 
         let savedOutputUID = UserDefaults.standard.string(forKey: Self.audioOutputUIDKey)
@@ -268,12 +283,22 @@ final class CaptureManager {
     }
 
     func sampleAudioMeterLevels() -> (left: Float, right: Float) {
-        audioEngine.ringBuffer.sampleMeterLevels()
+        audioEngine.sampleMeterLevels()
     }
 
     func setAppFocused(_ focused: Bool) {
         isAppFocused = focused
         updateEffectiveAudioGain()
+        guard focused else { return }
+        let wasCameraAuthorized = cameraPermission == .authorized
+        refreshPermissionStatus()
+        // If the user just granted camera access in System Settings, start capture without a relaunch.
+        if !wasCameraAuthorized,
+           cameraPermission == .authorized,
+           selectedVideoDeviceID != nil,
+           !isRunning {
+            reconfigureSession()
+        }
     }
 
     func setWindowOccludedOrMinimized(_ occluded: Bool) {
@@ -449,25 +474,60 @@ final class CaptureManager {
         pipeline.configureAndStart(videoDeviceID: videoID, audioDeviceID: audioID)
     }
 
-    private func requestPermissions() async {
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized:
-            cameraPermission = .authorized
-        case .notDetermined:
-            let granted = await AVCaptureDevice.requestAccess(for: .video)
-            cameraPermission = granted ? .authorized : .denied
-        default:
-            cameraPermission = .denied
+    /// Re-enumerates capture devices and tears down / rebuilds the active session (⌥⌘R).
+    /// Recovers from hung or unplugged cards without relaunching the app.
+    func restartCaptureCard() {
+        guard cameraPermission == .authorized else {
+            showToast("Allow camera access in System Settings first")
+            return
         }
+        refreshDevices(autoSelect: selectedVideoDeviceID == nil)
+        guard selectedVideoDeviceID != nil else {
+            showToast("No capture card connected")
+            return
+        }
+        showToast("Restarting capture card…")
+        reconfigureSession()
+    }
 
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized:
-            microphonePermission = .authorized
-        case .notDetermined:
-            let granted = await AVCaptureDevice.requestAccess(for: .audio)
-            microphonePermission = granted ? .authorized : .denied
-        default:
-            microphonePermission = .denied
+    func exportProfiles(to url: URL) throws {
+        let data = try profileStore.exportProfilesData()
+        try data.write(to: url, options: .atomic)
+        showToast("Exported \(profileStore.profiles.count) profiles")
+    }
+
+    @discardableResult
+    func importProfiles(from url: URL) throws -> ProfileImportResult {
+        let data = try Data(contentsOf: url)
+        let result = try profileStore.importProfiles(from: data)
+        if let active = profileStore.activeProfile {
+            settings = active.settings
+        }
+        showToast("Imported \(result.added) new, updated \(result.updated)")
+        return result
+    }
+
+    private func requestPermissions() async {
+        if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+            _ = await AVCaptureDevice.requestAccess(for: .video)
+        }
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            _ = await AVCaptureDevice.requestAccess(for: .audio)
+        }
+        refreshPermissionStatus()
+    }
+
+    /// Re-reads camera and microphone authorization (on app activation and inside the setup guide).
+    func refreshPermissionStatus() {
+        cameraPermission = Self.permissionStatus(for: .video)
+        microphonePermission = Self.permissionStatus(for: .audio)
+    }
+
+    private static func permissionStatus(for mediaType: AVMediaType) -> PermissionStatus {
+        switch AVCaptureDevice.authorizationStatus(for: mediaType) {
+        case .authorized: return .authorized
+        case .notDetermined: return .unknown
+        default: return .denied
         }
     }
 

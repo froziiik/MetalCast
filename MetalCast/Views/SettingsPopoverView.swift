@@ -8,9 +8,15 @@ struct SettingsView: View {
     @Binding var hudSettings: HUDSettings
 
     @State private var newProfileName = ""
+    @State private var showSetupGuide = false
 
     var body: some View {
         TabView {
+            generalTab
+                .tabItem {
+                    Label("General", systemImage: "gearshape")
+                }
+
             sourcesTab
                 .tabItem {
                     Label("Sources", systemImage: "video")
@@ -42,6 +48,64 @@ struct SettingsView: View {
                 }
         }
         .frame(width: 480)
+    }
+
+    // MARK: - General
+
+    private var generalTab: some View {
+        Form {
+            Section("Startup") {
+                Toggle("Launch MetalCast at login", isOn: Binding(
+                    get: { captureManager.launchAtLogin.isEnabled },
+                    set: { captureManager.launchAtLogin.setEnabled($0) }
+                ))
+
+                if captureManager.launchAtLogin.requiresApproval {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Label(
+                            "Approve MetalCast in System Settings ▸ General ▸ Login Items.",
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        Spacer()
+                        Button("Open Login Items") {
+                            captureManager.launchAtLogin.openLoginItemsSettings()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+
+                if let error = captureManager.launchAtLogin.errorMessage {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+
+            Section("Setup Guide") {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Camera access, capture-card tips, and audio routing")
+                            .font(.callout)
+                        Text("Reopen the first-run checklist at any time.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Open Setup Guide…") {
+                        showSetupGuide = true
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .padding(.vertical, 8)
+        .sheet(isPresented: $showSetupGuide) {
+            OnboardingView(captureManager: captureManager) {
+                showSetupGuide = false
+            }
+        }
     }
 
     // MARK: - Sources & Blacklist
@@ -80,6 +144,10 @@ struct SettingsView: View {
                         captureManager.refreshDevices(autoSelect: captureManager.selectedVideoDeviceID == nil)
                         captureManager.reconfigureSession()
                     }
+                    Button("Restart Capture Card") {
+                        captureManager.restartCaptureCard()
+                    }
+                    .help("Rebuilds the capture session without relaunching MetalCast (⌥⌘R)")
                     Spacer()
                     if captureManager.isRunning, !captureManager.activeFormatSummary.isEmpty {
                         Text(captureManager.activeFormatSummary)
@@ -422,8 +490,25 @@ struct SettingsView: View {
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(.secondary)
                     }
-                    Slider(value: $captureManager.volume, in: 0...1)
+                    Slider(value: $captureManager.volume, in: 0...2)
                         .disabled(captureManager.isMuted)
+                    HStack(spacing: 6) {
+                        Text("Above 100% uses the soft limiter to prevent clipping.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        ForEach([Float(1.0), 1.5, 2.0], id: \.self) { level in
+                            Button("\(Int((level * 100).rounded()))%") {
+                                captureManager.volume = level
+                            }
+                            .controlSize(.mini)
+                            .disabled(captureManager.isMuted)
+                        }
+                    }
+                }
+
+                if captureManager.settings.audioEQPreset == .custom {
+                    customEQEditor
                 }
 
                 TimelineView(.periodic(from: .now, by: 1.0 / 15.0)) { _ in
@@ -464,6 +549,50 @@ struct SettingsView: View {
         .padding(.vertical, 8)
     }
 
+    // MARK: - Custom EQ
+
+    private var customEQEditor: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Custom 10-Band EQ")
+                    .font(.system(size: 11, weight: .medium))
+                Spacer()
+                Button("Reset Bands") {
+                    captureManager.settings.customEQGains = CustomEQ.defaultGains
+                }
+                .controlSize(.mini)
+            }
+            HStack(alignment: .bottom, spacing: 6) {
+                ForEach(0..<CustomEQ.bandCount, id: \.self) { index in
+                    VStack(spacing: 4) {
+                        Text(String(format: "%+.0f", captureManager.settings.customEQGains[index]))
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                        Slider(
+                            value: Binding(
+                                get: { captureManager.settings.customEQGains[index] },
+                                set: { captureManager.settings.customEQGains[index] = $0 }
+                            ),
+                            in: CustomEQ.minGainDb...CustomEQ.maxGainDb,
+                            step: 0.5
+                        )
+                        .frame(width: 92)
+                        .rotationEffect(.degrees(-90))
+                        .frame(width: 24, height: 92)
+                        Text(CustomEQ.label(for: index))
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            Text("Bands: 31 Hz to 16 kHz · ±12 dB. Custom bands are saved with the active profile.")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
+    }
+
     // MARK: - Profiles
 
     private var profilesTab: some View {
@@ -482,7 +611,7 @@ struct SettingsView: View {
                                 Text(profile.name)
                                     .foregroundStyle(.primary)
                                 Spacer()
-                                if index < 3 {
+                                if index < 9 {
                                     Text("⌘\(index + 1)")
                                         .font(.system(size: 11, design: .monospaced))
                                         .foregroundStyle(.tertiary)
@@ -516,9 +645,61 @@ struct SettingsView: View {
                     .disabled(newProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
+
+            Section("Import & Export") {
+                HStack(spacing: 8) {
+                    Button("Export Profiles…") {
+                        exportProfiles()
+                    }
+                    Button("Import Profiles…") {
+                        importProfiles()
+                    }
+                    Spacer()
+                }
+                Text("JSON file with every profile, including presets. Importing merges by profile name; fields from newer versions are preserved.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .padding(.vertical, 8)
+    }
+
+    private func exportProfiles() {
+        let panel = NSSavePanel()
+        panel.title = "Export MetalCast Profiles"
+        panel.nameFieldStringValue = "MetalCast-Profiles.json"
+        panel.allowedContentTypes = [.json]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try captureManager.exportProfiles(to: url)
+        } catch {
+            presentTransferError("Export Failed", error)
+        }
+    }
+
+    private func importProfiles() {
+        let panel = NSOpenPanel()
+        panel.title = "Import MetalCast Profiles"
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try captureManager.importProfiles(from: url)
+        } catch {
+            presentTransferError("Import Failed", error)
+        }
+    }
+
+    private func presentTransferError(_ title: String, _ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = error.localizedDescription
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
     }
 
     private func sliderRow(

@@ -94,8 +94,34 @@ enum AudioEQPreset: String, Codable, CaseIterable, Identifiable, Sendable {
     case nightMode = "Night Mode"
     case cinemaBass = "Cinema Bass"
     case dialogueBoost = "Dialogue Clarity"
+    case custom = "Custom"
 
     var id: String { rawValue }
+}
+
+/// Shape and limits of the user-editable 10-band graphic EQ.
+enum CustomEQ {
+    /// Center frequencies (Hz) for the 10 bands.
+    static let bandFrequencies: [Float] = [31, 62, 125, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000]
+    static var bandCount: Int { bandFrequencies.count }
+    static var defaultGains: [Float] { [Float](repeating: 0, count: bandCount) }
+    static let minGainDb: Float = -12
+    static let maxGainDb: Float = 12
+
+    /// Clamps gains to the supported range and always returns exactly `bandCount` values.
+    static func normalized(_ gains: [Float]) -> [Float] {
+        var result = defaultGains
+        for index in 0..<min(gains.count, bandCount) {
+            result[index] = max(minGainDb, min(maxGainDb, gains[index]))
+        }
+        return result
+    }
+
+    static func label(for index: Int) -> String {
+        guard bandFrequencies.indices.contains(index) else { return "" }
+        let frequency = bandFrequencies[index]
+        return frequency >= 1_000 ? "\(Int(frequency / 1_000))k" : "\(Int(frequency))"
+    }
 }
 
 enum MirrorMode: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -154,6 +180,7 @@ struct RenderSettings: Codable, Equatable, Sendable {
     // Audio Sync & Multitasking
     var audioDelayMs: Double = 0.0     // 0 ... 250 ms
     var audioEQPreset: AudioEQPreset = .flat
+    var customEQGains: [Float] = CustomEQ.defaultGains // -12 ... +12 dB per band, used when audioEQPreset == .custom
     var muteWhenUnfocused: Bool = false
     var pauseWhenMinimized: Bool = true
 
@@ -197,23 +224,39 @@ struct RenderSettings: Codable, Equatable, Sendable {
         cutsceneAutoPauseEnabled = try c.decodeIfPresent(Bool.self, forKey: .cutsceneAutoPauseEnabled) ?? true
         audioDelayMs = try c.decodeIfPresent(Double.self, forKey: .audioDelayMs) ?? 0.0
         audioEQPreset = try c.decodeIfPresent(AudioEQPreset.self, forKey: .audioEQPreset) ?? .flat
+        customEQGains = CustomEQ.normalized(
+            try c.decodeIfPresent([Float].self, forKey: .customEQGains) ?? CustomEQ.defaultGains
+        )
         muteWhenUnfocused = try c.decodeIfPresent(Bool.self, forKey: .muteWhenUnfocused) ?? false
         pauseWhenMinimized = try c.decodeIfPresent(Bool.self, forKey: .pauseWhenMinimized) ?? true
         discordCompactReplay = try c.decodeIfPresent(Bool.self, forKey: .discordCompactReplay) ?? false
     }
 }
 
-struct GameProfile: Codable, Identifiable, Equatable, Sendable {
+struct GameProfile: Identifiable, Equatable, Sendable {
     let id: UUID
     var name: String
     var settings: RenderSettings
     var isBuiltIn: Bool
+    /// Unknown members from imported files, preserved so newer profile fields survive a round trip.
+    var unknownProfileFields: [String: JSONValue] = [:]
+    /// Unknown members of the `settings` object from imported files, preserved on export.
+    var unknownSettingsFields: [String: JSONValue] = [:]
 
-    init(id: UUID = UUID(), name: String, settings: RenderSettings, isBuiltIn: Bool = false) {
+    init(
+        id: UUID = UUID(),
+        name: String,
+        settings: RenderSettings,
+        isBuiltIn: Bool = false,
+        unknownProfileFields: [String: JSONValue] = [:],
+        unknownSettingsFields: [String: JSONValue] = [:]
+    ) {
         self.id = id
         self.name = name
         self.settings = settings
         self.isBuiltIn = isBuiltIn
+        self.unknownProfileFields = unknownProfileFields
+        self.unknownSettingsFields = unknownSettingsFields
     }
 }
 

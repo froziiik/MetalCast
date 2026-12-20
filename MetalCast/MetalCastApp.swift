@@ -6,6 +6,7 @@ struct MetalCastApp: App {
     @State private var captureManager = CaptureManager()
     @State private var fullscreenController = BorderlessFullscreenController()
     @State private var hudSettings = HUDSettings.load()
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
         WindowGroup("MetalCast", id: "viewer") {
@@ -109,9 +110,20 @@ struct MetalCastApp: App {
 
                 Divider()
 
+                Button("Restart Capture Card") {
+                    captureManager.restartCaptureCard()
+                }
+                .keyboardShortcut("r", modifiers: [.command, .option])
+
                 Button("Refresh Capture Devices") {
                     captureManager.refreshDevices(autoSelect: captureManager.selectedVideoDeviceID == nil)
                     captureManager.reconfigureSession()
+                }
+            }
+
+            CommandGroup(replacing: .help) {
+                Button("MetalCast Setup Guide") {
+                    openWindow(id: OnboardingWindow.id)
                 }
             }
 
@@ -138,6 +150,11 @@ struct MetalCastApp: App {
                 hudSettings: $hudSettings
             )
         }
+
+        Window("Setup Guide", id: OnboardingWindow.id) {
+            OnboardingView(captureManager: captureManager)
+        }
+        .defaultSize(width: 560, height: 640)
 
         // Top Bar Menu (MenuBarExtra) — compact control hub for borderless viewer
         MenuBarExtra {
@@ -191,6 +208,10 @@ struct MetalCastApp: App {
                 Button("Export Discord Clip (< 10 MB)") {
                     captureManager.saveReplayClip(discordCompact: true)
                 }
+                Divider()
+                Button("Restart Capture Card") {
+                    captureManager.restartCaptureCard()
+                }
             }
 
             Menu("Profiles") {
@@ -206,6 +227,10 @@ struct MetalCastApp: App {
             }
 
             Divider()
+
+            Button("Setup Guide…") {
+                openWindow(id: OnboardingWindow.id)
+            }
 
             Button("Check for Updates…") {
                 Task {

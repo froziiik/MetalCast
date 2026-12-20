@@ -173,10 +173,27 @@ final class AudioDelayRingBuffer: @unchecked Sendable {
         }
     }
 
+    /// Maximum software gain (200% volume boost).
+    static let maxGain: Float = 2.0
+    /// Soft-limiter threshold (~-1 dBFS). Signals below it pass through untouched.
+    static let limiterThreshold: Float = 0.891
+    /// Limiter ceiling; the soft-knee curve asymptotically approaches full scale and never exceeds it.
+    static let limiterCeiling: Float = 1.0
+
+    /// Soft-knee limiter applied after gain so volume boost up to 200% never clips.
+    static func limit(_ sample: Float) -> Float {
+        let magnitude = abs(sample)
+        guard magnitude > limiterThreshold else { return sample }
+        let span = limiterCeiling - limiterThreshold
+        let excess = (magnitude - limiterThreshold) / span
+        let limited = limiterThreshold + span * tanhf(excess)
+        return sample < 0 ? -limited : limited
+    }
+
     var gain: Float {
         get { lock.withLock { $0.gain } }
         set {
-            let clamped = max(0, min(1, newValue))
+            let clamped = max(0, min(Self.maxGain, newValue))
             lock.withLock { $0.gain = clamped }
         }
     }
@@ -193,17 +210,19 @@ final class AudioDelayRingBuffer: @unchecked Sendable {
 
     /// Returns normalized stereo peak levels (`0.0 ... 1.0` mapped from `-60 dB ... 0 dB`)
     /// and applies smooth decay for UI metering without extra MainActor work during gameplay.
+    /// This is the ring-buffer estimate (post-gain, post-limiter, pre-EQ); the engine's output
+    /// tap supersedes it while audio is running.
     func sampleMeterLevels() -> (left: Float, right: Float) {
         lock.withLock { state in
-            let l = Self.linearToMeter(state.peakLeft * state.gain)
-            let r = Self.linearToMeter(state.peakRight * state.gain)
+            let l = Self.linearToMeter(Self.limit(state.peakLeft * state.gain))
+            let r = Self.linearToMeter(Self.limit(state.peakRight * state.gain))
             state.peakLeft *= 0.72
             state.peakRight *= 0.72
             return (l, r)
         }
     }
 
-    private static func linearToMeter(_ linear: Float) -> Float {
+    static func linearToMeter(_ linear: Float) -> Float {
         guard linear > 1e-5 else { return 0 }
         let db = 20.0 * log10(linear)
         return max(0, min(1, (db + 60.0) / 60.0))
@@ -317,8 +336,8 @@ final class AudioDelayRingBuffer: @unchecked Sendable {
 
             for i in 0..<readable {
                 let idx = state.readIndex & mask
-                leftOut[i] = state.left[idx] * g
-                rightOut[i] = state.right[idx] * g
+                leftOut[i] = Self.limit(state.left[idx] * g)
+                rightOut[i] = Self.limit(state.right[idx] * g)
                 state.readIndex &+= 1
             }
 
@@ -340,7 +359,7 @@ final class AudioDelayRingBuffer: @unchecked Sendable {
 final class DelayedAudioEngine: @unchecked Sendable {
     let ringBuffer: AudioDelayRingBuffer
     private let engine = AVAudioEngine()
-    private let eqNode = AVAudioUnitEQ(numberOfBands: 3)
+    private let eqNode = AVAudioUnitEQ(numberOfBands: CustomEQ.bandCount)
     private let dynamicsNode = AVAudioUnitEffect(
         audioComponentDescription: AudioComponentDescription(
             componentType: kAudioUnitType_Effect,
@@ -357,13 +376,25 @@ final class DelayedAudioEngine: @unchecked Sendable {
         var isRunning: Bool = false
         var outputDeviceUID: String?
         var eqPreset: AudioEQPreset = .flat
+        var customEQGains: [Float] = CustomEQ.defaultGains
     }
     private let engineLock = OSAllocatedUnfairLock<EngineState>(initialState: EngineState())
+
+    private struct OutputMeterState {
+        var tapInstalled: Bool = false
+        var peakLeft: Float = 0
+        var peakRight: Float = 0
+    }
+    private let outputMeterLock = OSAllocatedUnfairLock<OutputMeterState>(initialState: OutputMeterState())
+
+    private static let nightModeGains: [Float] = [-3.0, -3.0, -2.5, -1.0, 0.0, 0.5, 1.5, 2.5, 1.0, -1.5]
+    private static let cinemaBassGains: [Float] = [4.5, 4.5, 4.0, 2.5, 1.0, 0.0, 0.0, 0.5, 1.0, 1.5]
+    private static let dialogueBoostGains: [Float] = [-2.5, -2.5, -2.0, -1.0, 0.0, 1.0, 2.5, 4.0, 1.5, 0.5]
 
     init(sampleRate: Double = 48_000) {
         self.ringBuffer = AudioDelayRingBuffer(sampleRate: sampleRate)
         configureEQBands()
-        applyEQPresetInternal(.flat)
+        applyEQPresetInternal(.flat, customGains: CustomEQ.defaultGains)
         self.configChangeObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange,
             object: engine,
@@ -400,10 +431,31 @@ final class DelayedAudioEngine: @unchecked Sendable {
         }
     }
 
-    func setEQPreset(_ preset: AudioEQPreset) {
+    /// Post-EQ, post-dynamics, post-limiter stereo peak levels for the UI meter.
+    /// Falls back to the ring-buffer estimate when the output tap is not installed.
+    func sampleMeterLevels() -> (left: Float, right: Float) {
+        let tapped = outputMeterLock.withLock { state -> (installed: Bool, left: Float, right: Float) in
+            let installed = state.tapInstalled
+            let left = state.peakLeft
+            let right = state.peakRight
+            state.peakLeft *= 0.72
+            state.peakRight *= 0.72
+            return (installed, left, right)
+        }
+        guard tapped.installed else { return ringBuffer.sampleMeterLevels() }
+        return (
+            AudioDelayRingBuffer.linearToMeter(tapped.left),
+            AudioDelayRingBuffer.linearToMeter(tapped.right)
+        )
+    }
+
+    func setEQPreset(_ preset: AudioEQPreset, customGains: [Float]? = nil) {
         engineLock.withLock { state in
             state.eqPreset = preset
-            applyEQPresetInternal(preset)
+            if let customGains {
+                state.customEQGains = CustomEQ.normalized(customGains)
+            }
+            applyEQPresetInternal(preset, customGains: state.customEQGains)
         }
     }
 
@@ -487,11 +539,13 @@ final class DelayedAudioEngine: @unchecked Sendable {
         engine.connect(eqNode, to: dynamicsNode, format: format)
         engine.connect(dynamicsNode, to: engine.mainMixerNode, format: format)
         self.sourceNode = node
+        installOutputMeterTap()
 
         do {
             try engine.start()
             return true
         } catch {
+            removeOutputMeterTap()
             engine.detach(node)
             engine.detach(eqNode)
             engine.detach(dynamicsNode)
@@ -502,6 +556,7 @@ final class DelayedAudioEngine: @unchecked Sendable {
 
     private func stopInternalLocked() {
         engine.stop()
+        removeOutputMeterTap()
         if let sourceNode {
             engine.detach(sourceNode)
             engine.detach(eqNode)
@@ -511,42 +566,90 @@ final class DelayedAudioEngine: @unchecked Sendable {
         ringBuffer.reset()
     }
 
-    private func configureEQBands() {
-        let low = eqNode.bands[0]
-        low.filterType = .lowShelf
-        low.frequency = 80
-        low.bandwidth = 1.0
-        low.bypass = false
+    /// Taps the main mixer so the UI peak meter reflects the real output: boost + limiter + EQ + dynamics.
+    private func installOutputMeterTap() {
+        let mixer = engine.mainMixerNode
+        mixer.removeTap(onBus: 0)
+        let tapFormat = mixer.outputFormat(forBus: 0)
+        guard tapFormat.channelCount > 0, tapFormat.sampleRate > 0 else {
+            outputMeterLock.withLock { state in
+                state.tapInstalled = false
+                state.peakLeft = 0
+                state.peakRight = 0
+            }
+            return
+        }
+        mixer.installTap(onBus: 0, bufferSize: 1024, format: tapFormat) { [weak self] buffer, _ in
+            guard let self, let channels = buffer.floatChannelData else { return }
+            let frames = Int(buffer.frameLength)
+            let channelCount = Int(buffer.format.channelCount)
+            guard frames > 0, channelCount > 0 else { return }
 
-        let mid = eqNode.bands[1]
-        mid.filterType = .parametric
-        mid.frequency = 2_400
-        mid.bandwidth = 1.2
-        mid.bypass = false
-
-        let high = eqNode.bands[2]
-        high.filterType = .highShelf
-        high.frequency = 9_500
-        high.bandwidth = 1.0
-        high.bypass = false
+            let peak = Self.channelPeaks(channels: channels, frames: frames, channelCount: channelCount)
+            self.outputMeterLock.withLock { state in
+                state.peakLeft = max(state.peakLeft, peak.left)
+                state.peakRight = max(state.peakRight, peak.right)
+            }
+        }
+        outputMeterLock.withLock { state in
+            state.tapInstalled = true
+            state.peakLeft = 0
+            state.peakRight = 0
+        }
     }
 
-    private func applyEQPresetInternal(_ preset: AudioEQPreset) {
-        let low = eqNode.bands[0]
-        let mid = eqNode.bands[1]
-        let high = eqNode.bands[2]
+    private static func channelPeaks(
+        channels: UnsafePointer<UnsafeMutablePointer<Float>>,
+        frames: Int,
+        channelCount: Int
+    ) -> (left: Float, right: Float) {
+        var left: Float = 0
+        for frame in 0..<frames {
+            left = max(left, abs(channels[0][frame]))
+        }
+        var right = left
+        if channelCount > 1 {
+            right = 0
+            for frame in 0..<frames {
+                right = max(right, abs(channels[1][frame]))
+            }
+        }
+        return (left, right)
+    }
 
+    private func removeOutputMeterTap() {
+        engine.mainMixerNode.removeTap(onBus: 0)
+        outputMeterLock.withLock { state in
+            state.tapInstalled = false
+            state.peakLeft = 0
+            state.peakRight = 0
+        }
+    }
+
+    private func configureEQBands() {
+        let bandCount = min(eqNode.bands.count, CustomEQ.bandCount)
+        for index in 0..<bandCount {
+            let band = eqNode.bands[index]
+            band.filterType = .parametric
+            band.frequency = CustomEQ.bandFrequencies[index]
+            band.bandwidth = 1.0
+            band.gain = 0
+            band.bypass = false
+        }
+    }
+
+    private func applyEQPresetInternal(_ preset: AudioEQPreset, customGains: [Float]) {
+        let gains: [Float]
         switch preset {
         case .flat:
             eqNode.bypass = true
             dynamicsNode.bypass = true
+            return
 
         case .nightMode:
             eqNode.bypass = false
-            low.gain = -3.0
-            mid.gain = 2.5
-            high.gain = -1.0
             dynamicsNode.bypass = false
+            gains = Self.nightModeGains
             // Compress dynamic peaks (explosions/gunshots) while boosting quiet dialogue
             AudioUnitSetParameter(dynamicsNode.audioUnit, kDynamicsProcessorParam_Threshold, kAudioUnitScope_Global, 0, -20.0, 0)
             AudioUnitSetParameter(dynamicsNode.audioUnit, kDynamicsProcessorParam_HeadRoom, kAudioUnitScope_Global, 0, 6.0, 0)
@@ -556,17 +659,24 @@ final class DelayedAudioEngine: @unchecked Sendable {
 
         case .cinemaBass:
             eqNode.bypass = false
-            low.gain = 4.5
-            mid.gain = 0.0
-            high.gain = 1.5
             dynamicsNode.bypass = true
+            gains = Self.cinemaBassGains
 
         case .dialogueBoost:
             eqNode.bypass = false
-            low.gain = -2.5
-            mid.gain = 4.0
-            high.gain = 1.0
             dynamicsNode.bypass = true
+            gains = Self.dialogueBoostGains
+
+        case .custom:
+            eqNode.bypass = false
+            dynamicsNode.bypass = true
+            gains = customGains
+        }
+
+        let normalized = CustomEQ.normalized(gains)
+        let bandCount = min(eqNode.bands.count, normalized.count)
+        for index in 0..<bandCount {
+            eqNode.bands[index].gain = normalized[index]
         }
     }
 

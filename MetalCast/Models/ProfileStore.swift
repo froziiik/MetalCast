@@ -66,6 +66,67 @@ final class ProfileStore {
         persist()
     }
 
+    /// Serializes all profiles (including presets) as a versioned JSON envelope.
+    func exportProfilesData() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(ProfileExportEnvelope(profiles: profiles))
+    }
+
+    /// Merges profiles from an exported file. Existing profiles with the same name (case-insensitive)
+    /// are updated in place; new profiles are appended. Unknown fields are carried through unchanged.
+    @discardableResult
+    func importProfiles(from data: Data) throws -> ProfileImportResult {
+        let imported: [GameProfile]
+        if let envelope = try? JSONDecoder().decode(ProfileExportEnvelope.self, from: data) {
+            imported = envelope.profiles
+        } else {
+            imported = try JSONDecoder().decode([GameProfile].self, from: data)
+        }
+
+        var added = 0
+        var updated = 0
+        for incoming in imported {
+            var profile = incoming
+            let trimmed = profile.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            profile.name = trimmed
+
+            if let existingIndex = profiles.firstIndex(where: {
+                $0.name.caseInsensitiveCompare(trimmed) == .orderedSame
+            }) {
+                let existing = profiles[existingIndex]
+                profiles[existingIndex] = GameProfile(
+                    id: existing.id,
+                    name: existing.name,
+                    settings: profile.settings,
+                    isBuiltIn: existing.isBuiltIn,
+                    unknownProfileFields: profile.unknownProfileFields,
+                    unknownSettingsFields: profile.unknownSettingsFields
+                )
+                updated += 1
+            } else {
+                // Imported profiles are always user profiles, and never reuse an existing identity.
+                let id = profiles.contains(where: { $0.id == profile.id }) ? UUID() : profile.id
+                profiles.append(
+                    GameProfile(
+                        id: id,
+                        name: profile.name,
+                        settings: profile.settings,
+                        isBuiltIn: false,
+                        unknownProfileFields: profile.unknownProfileFields,
+                        unknownSettingsFields: profile.unknownSettingsFields
+                    )
+                )
+                added += 1
+            }
+        }
+
+        guard added + updated > 0 else { throw ProfileTransferError.emptyImport }
+        persist()
+        return ProfileImportResult(added: added, updated: updated)
+    }
+
     func deleteProfile(_ id: UUID) {
         guard let index = profiles.firstIndex(where: { $0.id == id }),
               !profiles[index].isBuiltIn else {
@@ -79,12 +140,14 @@ final class ProfileStore {
     }
 
     private func load() {
+        let seedProfiles = Self.defaultProfiles()
         if let data = defaults.data(forKey: Self.storageKey),
            let decoded = try? JSONDecoder().decode([GameProfile].self, from: data),
            !decoded.isEmpty {
             profiles = decoded
+            appendMissingBuiltIns(from: seedProfiles)
         } else {
-            profiles = Self.defaultProfiles()
+            profiles = seedProfiles
             persist()
         }
 
@@ -95,6 +158,15 @@ final class ProfileStore {
         } else {
             activeProfileID = profiles.first?.id
         }
+    }
+
+    /// Adds built-in profiles introduced in newer releases without touching existing ones.
+    private func appendMissingBuiltIns(from seedProfiles: [GameProfile]) {
+        let existingIDs = Set(profiles.map(\.id))
+        let missing = seedProfiles.filter { $0.isBuiltIn && !existingIDs.contains($0.id) }
+        guard !missing.isEmpty else { return }
+        profiles.append(contentsOf: missing)
+        persist()
     }
 
     private func persist() {
@@ -110,6 +182,33 @@ final class ProfileStore {
         competitive.frameGenEnabled = false
         competitive.crtEnabled = false
         competitive.audioDelayMs = 0
+
+        // Documented "Lowest Latency" set: every optional GPU and audio pass is disabled.
+        // Frame generation off, MetalFX spatial upscaling off, CAS sharpening at 0, de-banding off,
+        // Retro CRT off, no 3D LUT, EDR/XDR highlight boost off, neutral color, audio delay 0 ms,
+        // flat EQ, 16:9 fit with no overscan/zoom/rotation.
+        var lowestLatency = RenderSettings()
+        lowestLatency.rgbRange = .full
+        lowestLatency.contrast = 1.0
+        lowestLatency.vibrance = 0.0
+        lowestLatency.brightnessBoost = 1.0
+        lowestLatency.edrEnabled = false
+        lowestLatency.xdrHighlightBoost = 0.0
+        lowestLatency.lutPath = nil
+        lowestLatency.lutIntensity = 1.0
+        lowestLatency.metalFXUpscalingEnabled = false
+        lowestLatency.sharpening = 0.0
+        lowestLatency.debandingEnabled = false
+        lowestLatency.aspectMode = .fit
+        lowestLatency.overscanCrop = 0.0
+        lowestLatency.customZoom = 1.0
+        lowestLatency.rotation = .deg0
+        lowestLatency.splitScreenComparison = false
+        lowestLatency.crtEnabled = false
+        lowestLatency.frameGenEnabled = false
+        lowestLatency.targetRefreshRate = .auto
+        lowestLatency.audioDelayMs = 0
+        lowestLatency.audioEQPreset = .flat
 
         var story30 = RenderSettings()
         story30.rgbRange = .full
@@ -158,6 +257,12 @@ final class ProfileStore {
                 id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!,
                 name: "Retro CRT",
                 settings: retroCRT,
+                isBuiltIn: true
+            ),
+            GameProfile(
+                id: UUID(uuidString: "00000000-0000-0000-0000-000000000004")!,
+                name: "Lowest Latency",
+                settings: lowestLatency,
                 isBuiltIn: true
             )
         ]

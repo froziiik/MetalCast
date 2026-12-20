@@ -6,6 +6,8 @@ struct ContentView: View {
     @Bindable var fullscreenController: BorderlessFullscreenController
     let hudSettings: HUDSettings
 
+    @AppStorage(OnboardingWindow.completedKey) private var onboardingCompleted = false
+    @Environment(\.openWindow) private var openWindow
     @State private var hideCursorTask: Task<Void, Never>?
 
     var body: some View {
@@ -69,6 +71,12 @@ struct ContentView: View {
                 captureManager?.setWindowOccludedOrMinimized(occluded)
             }
             await captureManager.start()
+            // First launch: open the setup guide once permissions have been answered.
+            if !onboardingCompleted {
+                try? await Task.sleep(for: .milliseconds(700))
+                guard !Task.isCancelled, !onboardingCompleted else { return }
+                openWindow(id: OnboardingWindow.id)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             captureManager.setAppFocused(true)
@@ -190,6 +198,11 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 340)
+                Button("Restart Capture Card") {
+                    captureManager.restartCaptureCard()
+                }
+                .buttonStyle(.borderedProminent)
+                .padding(.top, 4)
             } else {
                 Image(systemName: "tv")
                     .font(.system(size: 32, weight: .light))

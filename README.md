@@ -25,6 +25,7 @@ MetalCast turns your MacBook or Apple Silicon Mac into a dedicated, distraction-
 
 ### Capture & Sources
 - **Zero-Buffer UVC Capture:** Detects external USB/HDMI capture cards with hot-plug support and locks the highest supported resolution and frame-rate tier (e.g., `1080p60` / `4K60`) with `alwaysDiscardsLateVideoFrames = true`.
+- **Restart Capture Card (`⌥⌘R`):** Rebuilds the capture session without relaunching MetalCast — also available from the Capture menu, the top-bar menu, Settings ▸ Sources, and the capture-error screen.
 - **Source Blacklisting:** Permanently hide unwanted cameras or mics (FaceTime HD, Continuity Camera, virtual cams) and restore them anytime in **Settings ▸ Sources**.
 
 ### Metal, MetalFX & XDR Image Pipeline
@@ -45,13 +46,16 @@ MetalCast turns your MacBook or Apple Silicon Mac into a dedicated, distraction-
 ### Headphone Audio & Lip-Sync
 - **Dedicated Audio Output Routing:** Route console audio directly to wired/Bluetooth headphones, AirPods, or USB DACs independently of macOS system sound, with automatic `AVAudioEngine` hot-plug recovery.
 - **Lip-Sync Ring-Buffer Delay:** Lock-free stereo Float32 ring buffer with a live **0 – 250 ms** delay offset slider.
-- **Headphone EQ, Night Mode & Live Peak Meter:** Built-in `AVAudioUnitEQ` + Dynamics Processor with **Flat**, **Night Mode**, **Cinema Bass**, and **Dialogue Clarity** presets, plus a live stereo L/R peak meter and **Mute When Unfocused**.
+- **Headphone EQ, Custom 10-Band EQ & Live Peak Meter:** Built-in `AVAudioUnitEQ` + Dynamics Processor with **Flat**, **Night Mode**, **Cinema Bass**, and **Dialogue Clarity** presets, plus a **Custom** mode with ten bands from 31 Hz to 16 kHz (±12 dB, saved per profile). Volume goes up to **200%** with a built-in soft limiter so boosted audio never clips, and the live stereo peak meter reflects the post-EQ, post-limiter output. Also includes **Mute When Unfocused**.
 
 ### Borderless Monitor & Sharing
 - **Pure Borderless Viewer:** Unobstructed video canvas controlled from the top-bar menu (`MenuBarExtra`) and native macOS **Settings (`⌘,`)**.
 - **Display & Comfort:** Instant **Borderless Fullscreen** (`⌘F` / double-click / `Esc`) with auto-hiding cursor, **Picture-in-Picture** (`⌘P`), and `IOPMAssertion` display-sleep prevention while streaming.
 - **Customizable Info / FPS HUD (`⌘I`):** Toggle individual metrics (FPS, resolution, latency, GPU time, frame-time sparkline) and choose any corner.
-- **Recording, Replays, Screenshots & Updates:** Record full-length HEVC/MP4 sessions (`⇧⌘R`), save 30s MP4 replays (`⌘R`) or Discord-ready `< 10 MB` clips, save lossless PNGs (`⌘S`) or copy to clipboard (`⇧⌘C`), switch per-game profiles (`⌘1`–`⌘3`), and check for GitHub updates directly from the menu bar.
+- **Recording, Replays, Screenshots & Updates:** Record full-length HEVC/MP4 sessions (`⇧⌘R`), save 30s MP4 replays (`⌘R`) or Discord-ready `< 10 MB` clips, save lossless PNGs (`⌘S`) or copy to clipboard (`⇧⌘C`), and check for GitHub updates directly from the menu bar.
+- **Guided Setup & Startup:** A first-run **Setup Guide** checks camera/microphone permissions, detects your capture card and active mode, explains blank-screen fixes (HDCP, USB bandwidth, Elgato tone-mapping), and confirms audio routing. Reopen it anytime from **Settings ▸ General**, the top-bar menu, or **Help ▸ MetalCast Setup Guide**. A **Launch at login** toggle lives in Settings ▸ General.
+- **Presets, Profiles & JSON Transfer:** Four built-in profiles — **Competitive FPS** (`⌘1`), **30 FPS Story Mode** (`⌘2`), **Retro CRT** (`⌘3`), and **Lowest Latency** (`⌘4`) — plus your own saved profiles (`⌘1`–`⌘9`). Export and import profiles as JSON from **Settings ▸ Profiles**; unknown fields from newer versions are preserved on round trip.
+  - **Lowest Latency** turns off every optional GPU and audio pass: Frame Generation, MetalFX spatial upscaling, CAS sharpening, de-banding, Retro CRT, 3D LUT, EDR/XDR highlight boost, neutral color, audio delay 0 ms, and Flat EQ, with 16:9 fit and no overscan/zoom/rotation. Switch to any other profile to revert.
 
 ## Pipeline
 
@@ -83,11 +87,12 @@ flowchart LR
 | `⇧⌘C` | Copy Screenshot to Clipboard |
 | `⌘R` | Save 30s Replay Clip (`~/Movies/MetalCast/`) |
 | `⇧⌘M` | Mute / Unmute Audio |
-| `⌘1` / `⌘2` / `⌘3` | Switch Per-Game Profiles |
+| `⌥⌘R` | Restart Capture Card |
+| `⌘1` – `⌘9` | Switch Profiles (built-in: `⌘1` Competitive FPS, `⌘2` 30 FPS Story Mode, `⌘3` Retro CRT, `⌘4` Lowest Latency) |
 
 ## Installation
 
-1. Download **MetalCast-1.1.2-macOS.dmg** (or `.zip`) from the [Releases](https://github.com/froziiik/MetalCast/releases/latest) page.
+1. Download **MetalCast-1.1.3-macOS.dmg** (or `.zip`) from the [Releases](https://github.com/froziiik/MetalCast/releases/latest) page.
 2. Drag `MetalCast.app` into `/Applications`.
 3. Because builds are ad-hoc signed, if macOS Gatekeeper blocks the first launch, run:
    ```bash
