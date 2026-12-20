@@ -155,6 +155,8 @@ final class MetalVideoRenderer: @unchecked Sendable {
     private struct LayerBox: @unchecked Sendable {
         weak var layer: CAMetalLayer?
         var topNotchFraction: Float = 0
+        /// True while the host view drives presentation with a `CAMetalDisplayLink`.
+        var hasDisplayLink: Bool = false
     }
 
     private let layerLock = OSAllocatedUnfairLock<LayerBox>(initialState: LayerBox())
@@ -525,6 +527,19 @@ final class MetalVideoRenderer: @unchecked Sendable {
         applyLayerDisplaySettings(box: newBox, settings: settings)
     }
 
+    /// Called on the main thread by the host view when a `CAMetalDisplayLink` starts or stops.
+    /// QuartzCore throws `CAMetalLayerInvalidOperation` if `maximumDrawableCount` is changed while
+    /// a display link is attached, so apply the setting before the link exists (or after it ends).
+    func setDisplayLinkActive(_ active: Bool) {
+        let snapshot = layerLock.withLock { box -> LayerBox in
+            box.hasDisplayLink = active
+            return box
+        }
+        guard !active else { return }
+        let settings = settingsLock.withLock { $0 }
+        applyLayerDisplaySettings(box: snapshot, settings: settings)
+    }
+
     func setTopNotchFraction(_ fraction: Float) {
         layerLock.withLock { box in
             box.topNotchFraction = max(0, min(0.25, fraction))
@@ -573,7 +588,13 @@ final class MetalVideoRenderer: @unchecked Sendable {
             } else {
                 layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
             }
-            layer.maximumDrawableCount = settings.frameGenEnabled ? 3 : 2
+            let displayLinkActive = self.layerLock.withLock { $0.hasDisplayLink }
+            if !displayLinkActive {
+                let desiredDrawableCount = settings.frameGenEnabled ? 3 : 2
+                if layer.maximumDrawableCount != desiredDrawableCount {
+                    layer.maximumDrawableCount = desiredDrawableCount
+                }
+            }
             layer.displaySyncEnabled = settings.frameGenEnabled || settings.targetRefreshRate != .auto
         }
     }

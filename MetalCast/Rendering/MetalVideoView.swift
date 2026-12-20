@@ -11,6 +11,7 @@ final class MetalLayerHostView: NSView, @preconcurrency CAMetalDisplayLinkDelega
 
     private var trackingArea: NSTrackingArea?
     private var displayLink: CAMetalDisplayLink?
+    private weak var displayLinkRenderer: MetalVideoRenderer?
     private weak var renderer: MetalVideoRenderer?
     private var displayPaced = false
 
@@ -57,15 +58,25 @@ final class MetalLayerHostView: NSView, @preconcurrency CAMetalDisplayLinkDelega
     }
 
     func configureDisplayLink(renderer: MetalVideoRenderer?, enabled: Bool) {
-        self.renderer = renderer
+        if self.renderer !== renderer {
+            tearDownDisplayLink()
+            self.renderer = renderer
+        }
         displayPaced = enabled
         updateDisplayLink()
     }
 
+    private func tearDownDisplayLink() {
+        guard displayLink != nil else { return }
+        displayLink?.invalidate()
+        displayLink = nil
+        displayLinkRenderer?.setDisplayLinkActive(false)
+        displayLinkRenderer = nil
+    }
+
     private func updateDisplayLink() {
         guard displayPaced, window != nil, renderer != nil, let metalLayer else {
-            displayLink?.invalidate()
-            displayLink = nil
+            tearDownDisplayLink()
             return
         }
         guard displayLink == nil else { return }
@@ -73,6 +84,8 @@ final class MetalLayerHostView: NSView, @preconcurrency CAMetalDisplayLinkDelega
         link.delegate = self
         link.add(to: .main, forMode: .common)
         displayLink = link
+        displayLinkRenderer = renderer
+        renderer?.setDisplayLinkActive(true)
     }
 
     func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {

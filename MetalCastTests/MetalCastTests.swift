@@ -508,4 +508,72 @@ final class MetalCastTests: XCTestCase {
         XCTAssertEqual(cmd2.status, .completed, "MetalFX command buffer failed: \(String(describing: cmd2.error))")
         XCTAssertNotNil(result.texture)
     }
+
+    /// Regression: toggling Frame Generation used to raise `CAMetalLayerInvalidOperation`
+    /// ("-setMaximumDrawableCount should not be called when using CAMetalDisplayLink.") and abort the app.
+    @MainActor
+    func testLayerDrawableCountUpdatesAreSafeWithDisplayPacedFrameGeneration() throws {
+        guard let renderer = MetalVideoRenderer() else {
+            throw XCTSkip("No Metal GPU available")
+        }
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 200),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        let host = MetalLayerHostView(frame: NSRect(x: 0, y: 0, width: 320, height: 200))
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+
+        let layer = try XCTUnwrap(host.metalLayer)
+        layer.device = renderer.device
+        renderer.attach(layer: layer)
+        spinMainLoop()
+
+        var settings = RenderSettings()
+        renderer.updateSettings(settings)
+        spinMainLoop()
+        XCTAssertEqual(layer.maximumDrawableCount, 2)
+
+        // Enable display-paced frame generation: the display link now owns drawable configuration.
+        host.configureDisplayLink(renderer: renderer, enabled: true)
+        spinMainLoop()
+
+        // SwiftUI re-attaches the layer and pushes settings on every change while the link is active.
+        settings.frameGenEnabled = true
+        renderer.updateSettings(settings)
+        renderer.attach(layer: layer)
+        spinMainLoop()
+
+        // Turning frame generation off tears the link down first, then restores a drawable count of 2.
+        settings.frameGenEnabled = false
+        renderer.updateSettings(settings)
+        host.configureDisplayLink(renderer: renderer, enabled: false)
+        spinMainLoop()
+        XCTAssertEqual(layer.maximumDrawableCount, 2)
+
+        // Non-paced settings still request 3 drawables when no display link is attached.
+        settings.frameGenEnabled = true
+        renderer.updateSettings(settings)
+        spinMainLoop()
+        XCTAssertEqual(layer.maximumDrawableCount, 3)
+
+        // A settings change can land before SwiftUI detaches the link; that must not touch the layer either.
+        host.configureDisplayLink(renderer: renderer, enabled: true)
+        spinMainLoop()
+        settings.frameGenEnabled = false
+        renderer.updateSettings(settings)
+        spinMainLoop()
+        host.configureDisplayLink(renderer: renderer, enabled: false)
+        spinMainLoop()
+        XCTAssertEqual(layer.maximumDrawableCount, 2)
+    }
+
+    @MainActor
+    private func spinMainLoop(_ seconds: TimeInterval = 0.08) {
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    }
 }
