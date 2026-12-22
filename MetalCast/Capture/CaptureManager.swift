@@ -36,7 +36,12 @@ final class CaptureManager {
         allAudioDevices.filter { !blacklistStore.isAudioBlacklisted($0.id) }
     }
 
-    var selectedVideoDeviceID: String?
+    var selectedVideoDeviceID: String? {
+        didSet {
+            guard selectedVideoDeviceID != oldValue else { return }
+            refreshCaptureModes()
+        }
+    }
     var selectedAudioDeviceID: String?
     var selectedAudioOutputDeviceUID: String? {
         didSet {
@@ -70,11 +75,15 @@ final class CaptureManager {
     private(set) var activeFormatSummary = ""
     private(set) var telemetry = TelemetrySnapshot()
     private(set) var errorMessage: String?
+    /// Modes offered by the selected card, and the manual choice (nil = automatic).
+    private(set) var captureModes: [CaptureMode] = []
+    private(set) var selectedCaptureMode: CaptureMode?
     private(set) var toastMessage: String?
     private(set) var cameraPermission: PermissionStatus = .unknown
     private(set) var microphonePermission: PermissionStatus = .unknown
 
     var autoLaunchOnUSBConnect = true
+    private let modeStore = CaptureModeStore()
     private var isAppFocused = true
     private var isWindowOccluded = false
     private var recordingTimerTask: Task<Void, Never>?
@@ -197,6 +206,29 @@ final class CaptureManager {
             selectedAudioDeviceID = matchedAudio
         }
         reconfigureSession()
+    }
+
+    // MARK: - Capture Modes
+
+    func selectCaptureMode(_ mode: CaptureMode?) {
+        guard let id = selectedVideoDeviceID, mode != selectedCaptureMode else { return }
+        modeStore.setMode(mode, forDevice: id)
+        selectedCaptureMode = mode
+        reconfigureSession()
+    }
+
+    private func refreshCaptureModes() {
+        guard let id = selectedVideoDeviceID, let device = AVCaptureDevice(uniqueID: id) else {
+            captureModes = []
+            selectedCaptureMode = nil
+            return
+        }
+        captureModes = CaptureMode.resolvedModes(for: device).map(\.mode).sorted { lhs, rhs in
+            if lhs.pixels != rhs.pixels { return lhs.pixels > rhs.pixels }
+            if lhs.fps != rhs.fps { return lhs.fps > rhs.fps }
+            return lhs.pixelFormat < rhs.pixelFormat
+        }
+        selectedCaptureMode = modeStore.mode(forDevice: id).flatMap { CaptureMode.match($0, in: captureModes) }
     }
 
     func selectAudioDevice(_ id: String?) {
@@ -471,7 +503,11 @@ final class CaptureManager {
         } ?? false
         renderer?.setSourceIsBuiltInCamera(isBuiltInCamera)
         let audioID = (microphonePermission == .authorized) ? selectedAudioDeviceID : nil
-        pipeline.configureAndStart(videoDeviceID: videoID, audioDeviceID: audioID)
+        pipeline.configureAndStart(
+            videoDeviceID: videoID,
+            audioDeviceID: audioID,
+            mode: selectedCaptureMode
+        )
     }
 
     /// Re-enumerates capture devices and tears down / rebuilds the active session (⌥⌘R).
@@ -653,7 +689,7 @@ private final class CapturePipeline: NSObject,
         }
     }
 
-    func configureAndStart(videoDeviceID: String?, audioDeviceID: String?) {
+    func configureAndStart(videoDeviceID: String?, audioDeviceID: String?, mode: CaptureMode?) {
         sessionQueue.async { [weak self] in
             guard let self else { return }
 
@@ -693,7 +729,10 @@ private final class CapturePipeline: NSObject,
             }
             self.session.addInput(videoInput)
 
-            let chosen = Self.selectBestFormat(for: videoDevice)
+            let modes = CaptureMode.resolvedModes(for: videoDevice)
+            let picked = mode.flatMap { CaptureMode.match($0, in: modes.map(\.mode)) }
+                ?? CaptureMode.automatic(from: modes.map(\.mode))
+            let chosen = modes.first { $0.mode == picked }
             var formatSummary = ""
             var preferredPixelFormat: OSType = kCVPixelFormatType_32BGRA
 
@@ -701,13 +740,12 @@ private final class CapturePipeline: NSObject,
                 do {
                     try videoDevice.lockForConfiguration()
                     videoDevice.activeFormat = chosen.format
-                    videoDevice.activeVideoMinFrameDuration = chosen.frameRateRange.minFrameDuration
-                    videoDevice.activeVideoMaxFrameDuration = chosen.frameRateRange.minFrameDuration
+                    videoDevice.activeVideoMinFrameDuration = chosen.frameDuration
+                    videoDevice.activeVideoMaxFrameDuration = chosen.frameDuration
                     videoDevice.unlockForConfiguration()
 
-                    let dims = CMVideoFormatDescriptionGetDimensions(chosen.format.formatDescription)
-                    let fps = Int(chosen.frameRateRange.maxFrameRate.rounded())
-                    formatSummary = "\(dims.width)×\(dims.height) · \(fps) fps"
+                    let fps = Int(chosen.mode.fps.rounded())
+                    formatSummary = "\(chosen.mode.width)×\(chosen.mode.height) · \(fps) fps"
 
                     let subType = CMFormatDescriptionGetMediaSubType(chosen.format.formatDescription)
                     if subType == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
@@ -749,8 +787,8 @@ private final class CapturePipeline: NSObject,
             if let chosen {
                 do {
                     try videoDevice.lockForConfiguration()
-                    videoDevice.activeVideoMinFrameDuration = chosen.frameRateRange.minFrameDuration
-                    videoDevice.activeVideoMaxFrameDuration = chosen.frameRateRange.minFrameDuration
+                    videoDevice.activeVideoMinFrameDuration = chosen.frameDuration
+                    videoDevice.activeVideoMaxFrameDuration = chosen.frameDuration
                     videoDevice.unlockForConfiguration()
                 } catch {
                     // Non-fatal
@@ -790,64 +828,6 @@ private final class CapturePipeline: NSObject,
         } else if output === audioOutput {
             audioEngine.enqueue(sampleBuffer: sampleBuffer)
             recorder.appendAudio(sampleBuffer: sampleBuffer)
-        }
-    }
-
-    // MARK: - Format Selection
-
-    private struct FormatCandidate {
-        let format: AVCaptureDevice.Format
-        let frameRateRange: AVFrameRateRange
-        let pixels: Int64
-        let maxFPS: Double
-        let pixelFormatPriority: Int
-    }
-
-    private static func selectBestFormat(for device: AVCaptureDevice) -> FormatCandidate? {
-        var candidates: [FormatCandidate] = []
-        for format in device.formats {
-            let dims = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
-            let pixels = Int64(dims.width) * Int64(dims.height)
-            guard pixels > 0 else { continue }
-
-            guard let bestRange = format.videoSupportedFrameRateRanges.max(by: { $0.maxFrameRate < $1.maxFrameRate }) else {
-                continue
-            }
-
-            let subType = CMFormatDescriptionGetMediaSubType(format.formatDescription)
-            let priority: Int
-            switch subType {
-            case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                 kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
-                priority = 4
-            case kCVPixelFormatType_32BGRA:
-                priority = 3
-            case kCVPixelFormatType_422YpCbCr8,
-                 kCVPixelFormatType_422YpCbCr8_yuvs:
-                priority = 2
-            default:
-                priority = 1
-            }
-
-            candidates.append(
-                FormatCandidate(
-                    format: format,
-                    frameRateRange: bestRange,
-                    pixels: pixels,
-                    maxFPS: bestRange.maxFrameRate,
-                    pixelFormatPriority: priority
-                )
-            )
-        }
-
-        guard !candidates.isEmpty else { return nil }
-        let hasHighFrameRate = candidates.contains { $0.maxFPS >= 59.5 }
-        let pool = hasHighFrameRate ? candidates.filter { $0.maxFPS >= 59.5 } : candidates
-
-        return pool.max { lhs, rhs in
-            if lhs.pixels != rhs.pixels { return lhs.pixels < rhs.pixels }
-            if abs(lhs.maxFPS - rhs.maxFPS) > 0.5 { return lhs.maxFPS < rhs.maxFPS }
-            return lhs.pixelFormatPriority < rhs.pixelFormatPriority
         }
     }
 

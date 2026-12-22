@@ -139,6 +139,18 @@ struct SettingsView: View {
                     }
                 }
 
+                if !captureManager.captureModes.isEmpty {
+                    Picker("Capture Mode", selection: Binding(
+                        get: { captureManager.selectedCaptureMode },
+                        set: { captureManager.selectCaptureMode($0) }
+                    )) {
+                        Text("Automatic").tag(CaptureMode?.none)
+                        ForEach(captureManager.captureModes) { mode in
+                            Text(mode.label).tag(Optional(mode))
+                        }
+                    }
+                    .help("Remembered for each card. A mode that produces no video switches back to Automatic.")
+                }
                 HStack {
                     Button("Refresh Devices") {
                         captureManager.refreshDevices(autoSelect: captureManager.selectedVideoDeviceID == nil)
