@@ -115,11 +115,11 @@ flowchart LR
 
 1. Download **MetalCast-1.1.4-macOS.dmg** (or `.zip`) from the [Releases](https://github.com/froziiik/MetalCast/releases/latest) page.
 2. Drag `MetalCast.app` into `/Applications`.
-3. Because builds are ad-hoc signed, if macOS Gatekeeper blocks the first launch, run:
+3. Open MetalCast once. Builds are ad-hoc signed, not notarized, so macOS blocks the first launch.
+4. Go to **System Settings ▸ Privacy & Security**, scroll down, and click **Open Anyway**. Or run this instead:
    ```bash
    xattr -cr /Applications/MetalCast.app
    ```
-   or right-click `MetalCast.app` → **Open**.
 
 ## Building from Source
 
