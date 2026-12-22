@@ -151,6 +151,9 @@ struct SettingsView: View {
                     }
                     .help("Remembered for each card. A mode that produces no video switches back to Automatic.")
                 }
+
+                Toggle("Switch to newly connected cards", isOn: $captureManager.autoSwitchToNewSource)
+
                 HStack {
                     Button("Refresh Devices") {
                         captureManager.refreshDevices(autoSelect: captureManager.selectedVideoDeviceID == nil)

@@ -87,6 +87,11 @@ final class CaptureManager {
     private(set) var microphonePermission: PermissionStatus = .unknown
 
     var autoLaunchOnUSBConnect = true
+    var autoSwitchToNewSource = UserDefaults.standard.bool(forKey: CaptureManager.autoSwitchKey) {
+        didSet { UserDefaults.standard.set(autoSwitchToNewSource, forKey: Self.autoSwitchKey) }
+    }
+    private static let autoSwitchKey = "com.metalcast.autoSwitchToNewSource.v1"
+    private static let preferredVideoKey = "com.metalcast.preferredVideoDevice.v1"
     private let modeStore = CaptureModeStore()
     private var watchdog = CaptureWatchdog()
     private var watchdogTask: Task<Void, Never>?
@@ -210,12 +215,30 @@ final class CaptureManager {
     }
 
     func selectVideoDevice(_ id: String?) {
+        UserDefaults.standard.set(id, forKey: Self.preferredVideoKey)
         guard selectedVideoDeviceID != id else { return }
         selectedVideoDeviceID = id
-        if let id, let matchedAudio = matchAudioDevice(forVideoID: id) {
-            selectedAudioDeviceID = matchedAudio
-        }
+        // Audio follows the picture; keeping the previous card's sound would be confusing.
+        selectedAudioDeviceID = id.flatMap { matchAudioDevice(forVideoID: $0) }
         reconfigureSession()
+    }
+
+    /// Capture cards when there are any to switch between, otherwise every camera.
+    var switchableSources: [CaptureDeviceInfo] {
+        let external = videoDevices.filter(\.isExternal)
+        return external.count > 1 ? external : videoDevices
+    }
+
+    func selectNextSource() {
+        let sources = switchableSources
+        guard sources.count > 1 else {
+            showToast("No other source connected")
+            return
+        }
+        let current = sources.firstIndex { $0.id == selectedVideoDeviceID } ?? -1
+        let next = sources[(current + 1) % sources.count]
+        selectVideoDevice(next.id)
+        showToast("Source: \(next.name)")
     }
 
     // MARK: - Capture Modes
@@ -530,7 +553,10 @@ final class CaptureManager {
         }
 
         if autoSelect || selectedVideoDeviceID == nil {
-            if let externalVideo = availableVideos.first(where: { $0.isExternal }) {
+            let preferred = UserDefaults.standard.string(forKey: Self.preferredVideoKey)
+            if let remembered = availableVideos.first(where: { $0.id == preferred && $0.isExternal }) {
+                selectedVideoDeviceID = remembered.id
+            } else if let externalVideo = availableVideos.first(where: { $0.isExternal }) {
                 selectedVideoDeviceID = externalVideo.id
             } else if autoSelect, let firstVideo = availableVideos.first {
                 selectedVideoDeviceID = firstVideo.id
@@ -622,11 +648,21 @@ final class CaptureManager {
         guard notificationTasks.isEmpty else { return }
 
         let connectedTask = Task { [weak self] in
-            for await _ in NotificationCenter.default.notifications(named: AVCaptureDevice.wasConnectedNotification) {
+            for await notification in NotificationCenter.default.notifications(named: AVCaptureDevice.wasConnectedNotification) {
                 guard let self else { break }
+                let connectedID = (notification.object as? AVCaptureDevice)?.uniqueID
                 let previousVideo = self.selectedVideoDeviceID
                 let previousAudio = self.selectedAudioDeviceID
                 self.refreshDevices(autoSelect: previousVideo == nil)
+
+                // Return to the card the user picked, or follow the newest one when asked to.
+                let preferred = UserDefaults.standard.string(forKey: Self.preferredVideoKey)
+                if let connectedID, connectedID != self.selectedVideoDeviceID,
+                   connectedID == preferred || self.autoSwitchToNewSource,
+                   self.videoDevices.contains(where: { $0.id == connectedID && $0.isExternal }) {
+                    self.selectedVideoDeviceID = connectedID
+                    self.selectedAudioDeviceID = self.matchAudioDevice(forVideoID: connectedID)
+                }
 
                 if let external = self.videoDevices.first(where: { $0.isExternal }) {
                     if self.videoDevices.first(where: { $0.id == self.selectedVideoDeviceID })?.isExternal != true {
@@ -649,6 +685,10 @@ final class CaptureManager {
                 let previousVideo = self.selectedVideoDeviceID
                 let previousAudio = self.selectedAudioDeviceID
                 self.refreshDevices(autoSelect: false)
+                if let current = self.selectedVideoDeviceID, current != previousVideo {
+                    self.selectedAudioDeviceID = self.matchAudioDevice(forVideoID: current)
+                    self.showToast("Switched to \(self.selectedVideoDeviceName ?? "another source")")
+                }
                 if self.selectedVideoDeviceID != previousVideo || self.selectedAudioDeviceID != previousAudio {
                     self.reconfigureSession()
                 }

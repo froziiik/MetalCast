@@ -111,6 +111,16 @@ struct MetalCastApp: App {
 
                 Divider()
 
+                sourceMenu
+
+                Button("Next Source") {
+                    captureManager.selectNextSource()
+                }
+                .keyboardShortcut("s", modifiers: [.command, .option])
+                .disabled(captureManager.switchableSources.count < 2)
+
+                Divider()
+
                 Button("Restart Capture Card") {
                     captureManager.restartCaptureCard()
                 }
@@ -210,6 +220,7 @@ struct MetalCastApp: App {
                     captureManager.saveReplayClip(discordCompact: true)
                 }
                 Divider()
+                sourceMenu
                 Button("Restart Capture Card") {
                     captureManager.restartCaptureCard()
                 }
@@ -247,6 +258,19 @@ struct MetalCastApp: App {
             Image("MenuBarIcon")
                 .renderingMode(.template)
                 .accessibilityLabel("MetalCast")
+        }
+    }
+
+    private var sourceMenu: some View {
+        Menu("Source") {
+            ForEach(captureManager.videoDevices) { device in
+                Button(captureManager.selectedVideoDeviceID == device.id ? "✓ \(device.name)" : device.name) {
+                    captureManager.selectVideoDevice(device.id)
+                }
+            }
+            if captureManager.videoDevices.isEmpty {
+                Text("No Sources Connected")
+            }
         }
     }
 
