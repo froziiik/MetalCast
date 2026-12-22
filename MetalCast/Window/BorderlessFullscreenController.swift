@@ -33,6 +33,8 @@ final class BorderlessFullscreenController {
         observeWindowVisibility(window)
     }
 
+    var hasWindow: Bool { window != nil }
+
     func bringWindowToFront() {
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
@@ -160,6 +162,7 @@ final class BorderlessFullscreenController {
             NotificationCenter.default.removeObserver(observer)
         }
         windowObservers.removeAll()
+        window = nil
     }
 
     private func observeWindowVisibility(_ window: NSWindow) {

@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isTerminating = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        DockIcon.apply()
         CrashMonitor.shared.sessionStarted()
     }
 
@@ -38,6 +39,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         CrashMonitor.shared.sessionEnded()
+    }
+}
+
+/// Menu-bar-only mode hides the Dock icon and app switcher entry. The viewer window still works.
+@MainActor
+enum DockIcon {
+    private static let key = "com.metalcast.menuBarOnly.v1"
+
+    static var isHidden: Bool {
+        get { UserDefaults.standard.bool(forKey: key) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: key)
+            apply()
+            // Changing policy drops focus from the window the user is in.
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    static func apply() {
+        NSApp.setActivationPolicy(isHidden ? .accessory : .regular)
     }
 }
 

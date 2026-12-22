@@ -189,7 +189,12 @@ struct MetalCastApp: App {
                 .font(.caption)
 
             Button("Show Viewer") {
-                fullscreenController.bringWindowToFront()
+                if fullscreenController.hasWindow {
+                    fullscreenController.bringWindowToFront()
+                } else {
+                    openWindow(id: "viewer")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
             }
 
             SettingsLink {

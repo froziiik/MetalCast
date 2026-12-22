@@ -9,6 +9,7 @@ struct SettingsView: View {
 
     @State private var newProfileName = ""
     @State private var showSetupGuide = false
+    @State private var menuBarOnly = DockIcon.isHidden
 
     var body: some View {
         TabView {
@@ -86,6 +87,14 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
+            }
+
+            Section("Menu Bar") {
+                Toggle("Hide Dock icon (menu bar only)", isOn: $menuBarOnly)
+                    .onChange(of: menuBarOnly) { _, hidden in DockIcon.isHidden = hidden }
+                Text("Open the viewer and Settings from the MetalCast menu bar item.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Setup Guide") {
