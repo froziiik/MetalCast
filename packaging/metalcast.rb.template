@@ -1,0 +1,15 @@
+cask "metalcast" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "https://github.com/froziiik/MetalCast/releases/download/v#{version}/MetalCast-#{version}-macOS.dmg"
+  name "MetalCast"
+  desc "HDMI and UVC capture card viewer with frame generation"
+  homepage "https://github.com/froziiik/MetalCast"
+
+  depends_on macos: ">= :sonoma"
+
+  app "MetalCast.app"
+
+  zap trash: "~/Library/Preferences/com.metalcast.app.plist"
+end
