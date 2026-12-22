@@ -26,6 +26,10 @@ MetalCast turns your MacBook or Apple Silicon Mac into a dedicated, distraction-
 ### Capture & Sources
 - **Zero-Buffer UVC Capture:** Detects external USB/HDMI capture cards with hot-plug support and locks the highest supported resolution and frame-rate tier (e.g., `1080p60` / `4K60`) with `alwaysDiscardsLateVideoFrames = true`.
 - **Restart Capture Card (`⌥⌘R`):** Rebuilds the capture session without relaunching MetalCast — also available from the Capture menu, the top-bar menu, Settings ▸ Sources, and the capture-error screen.
+- **Automatic Recovery:** If a card stops sending video, MetalCast restarts it up to three times, then waits for the signal to return. Capture is also rebuilt after sleep and when a card is plugged back in.
+- **Capture Modes:** Pick any resolution, frame rate, and pixel format your card offers in **Settings ▸ Sources**, remembered per card. A mode that shows no video switches back to Automatic.
+- **Multiple Cards (`⌥⌘S`):** Switch sources from the menus or with a shortcut. Audio follows the picture, and MetalCast can switch to newly connected cards.
+- **Test Patterns:** Check your display, frame generation, and HDR settings without a capture card.
 - **Source Blacklisting:** Permanently hide unwanted cameras or mics (FaceTime HD, Continuity Camera, virtual cams) and restore them anytime in **Settings ▸ Sources**.
 
 ### Metal, MetalFX & XDR Image Pipeline
@@ -34,13 +38,15 @@ MetalCast turns your MacBook or Apple Silicon Mac into a dedicated, distraction-
 - **Perceptual SDR → XDR Highlight Boost:** Uses `rgba16Float` / `extendedSRGB` EDR headroom to push neon signs, headlights, sunsets, and explosions into XDR brightness without washing out shadows.
 - **CAS Sharpening, 8-Bit De-Banding & 3D LUTs (`.cube`):** Zero-ringing Contrast-Adaptive Sharpening for soft TAA/dynamic-resolution games, gradient de-banding for clean night skies, and custom GPU `.cube` 3D LUT color grading.
 - **Live Before / After Split-Screen (`⌘\`):** Drag a vertical wipe directly across the live video feed to compare raw HDMI against your active shaders.
-- **HDMI RGB Range & Retro CRT:** Toggle RGB Limited (`16–235`) vs Full (`0–255`), contrast, vibrance, or enable an optional **Retro CRT** shader (scanlines, aperture grille, subtle curvature).
+- **10-Bit HDR Input (experimental):** Decodes HDR10 (PQ) and HLG from cards that expose a 10-bit capture format, with BT.2390 tone mapping to SDR or to your display's XDR headroom. The conversion maths is covered by tests, but it has not been verified against specific capture cards yet.
+- **HDMI RGB Range & Retro CRT:** Choose RGB Limited (`16–235`), Full (`0–255`), or Auto-Detect, adjust contrast, vibrance, or enable an optional **Retro CRT** shader (scanlines, aperture grille, subtle curvature).
 - **Framing, Overscan & TATE Mode:** Switch between `16:9 Fit`, `Fill Below Notch`, and `Full Fill`, trim console overscan borders, zoom, or rotate `90° / 180° / 270°` for vertical arcade games.
 
 ### Motion-Compensated Frame Generation
 - **2×, 3×, 4×, or Adaptive (`⌘G`):** Choose a target under **Settings → Motion → Frame Generation** with the **Metal Optical Flow** engine. For example, 30 FPS can target 90 or 120 FPS, and 60 FPS can target 180 or 240 FPS. Adaptive targets the display’s refresh rate. The optional macOS 26+ MetalFX frame interpolator runs at 2×.
 - **HUD & Minimap Anti-Ghosting:** Automatic static-UI detection plus optional **Bottom-Left Minimap** and **Top-Right HUD** safe zones keep UI elements razor-sharp while the 3D world interpolates smoothly.
 - **Cutscene & Static Scene Auto-Pause:** Automatically pauses interpolation during letterboxed cutscenes, pause menus, and loading screens.
+- **Real Game Frame Rate:** Detects 30 fps games inside a 60 Hz signal and interpolates only real frames. Set **Game Runs At** to 30, 40, or 60 to override it. Scene cuts are shown as they are instead of being blended.
 - **Refresh Lock:** Cap the target at 60, 90, 120, 144, 160, 165, 180, 240, or 360 Hz. Actual output depends on the active display mode, capture rate, and GPU workload.
 
 ### Headphone Audio & Lip-Sync
@@ -51,11 +57,23 @@ MetalCast turns your MacBook or Apple Silicon Mac into a dedicated, distraction-
 ### Borderless Monitor & Sharing
 - **Pure Borderless Viewer:** Unobstructed video canvas controlled from the top-bar menu (`MenuBarExtra`) and native macOS **Settings (`⌘,`)**.
 - **Display & Comfort:** Instant **Borderless Fullscreen** (`⌘F` / double-click / `Esc`) with auto-hiding cursor, **Picture-in-Picture** (`⌘P`), and `IOPMAssertion` display-sleep prevention while streaming.
-- **Customizable Info / FPS HUD (`⌘I`):** Toggle individual metrics (FPS, resolution, latency, GPU time, frame-time sparkline) and choose any corner.
-- **Recording, Replays, Screenshots & Updates:** Record full-length HEVC/MP4 sessions (`⇧⌘R`), save 30s MP4 replays (`⌘R`) or Discord-ready `< 10 MB` clips, save lossless PNGs (`⌘S`) or copy to clipboard (`⇧⌘C`), and check for GitHub updates directly from the menu bar.
-- **Guided Setup & Startup:** A first-run **Setup Guide** checks camera/microphone permissions, detects your capture card and active mode, explains blank-screen fixes (HDCP, USB bandwidth, Elgato tone-mapping), and confirms audio routing. Reopen it anytime from **Settings ▸ General**, the top-bar menu, or **Help ▸ MetalCast Setup Guide**. A **Launch at login** toggle lives in Settings ▸ General.
-- **Presets, Profiles & JSON Transfer:** Four built-in profiles — **Competitive FPS** (`⌘1`), **30 FPS Story Mode** (`⌘2`), **Retro CRT** (`⌘3`), and **Lowest Latency** (`⌘4`) — plus your own saved profiles (`⌘1`–`⌘9`). Export and import profiles as JSON from **Settings ▸ Profiles**; unknown fields from newer versions are preserved on round trip.
-  - **Lowest Latency** turns off every optional GPU and audio pass: Frame Generation, MetalFX spatial upscaling, CAS sharpening, de-banding, Retro CRT, 3D LUT, EDR/XDR highlight boost, neutral color, audio delay 0 ms, and Flat EQ, with 16:9 fit and no overscan/zoom/rotation. Switch to any other profile to revert.
+- **Customizable Info / FPS HUD (`⌘I`):** Toggle individual metrics (FPS, game frame rate, resolution, input color, latency, GPU time, pacing and stutters, frame-time sparkline) and choose any corner.
+- **Recording, Replays, Screenshots & Updates:** Record full-length HEVC/MP4 sessions (`⇧⌘R`), save 30s MP4 replays (`⌘R`) or Discord-ready `< 10 MB` clips (`⌃⌘R` copies one to the clipboard), save lossless PNGs (`⌘S`) or copy to clipboard (`⇧⌘C`), and check for GitHub updates directly from the menu bar.
+- **Guided Setup & Startup:** A first-run **Setup Guide** checks camera/microphone permissions, detects your capture card and active mode, explains blank-screen fixes (HDCP, USB bandwidth, Elgato tone-mapping), and confirms audio routing. Reopen it anytime from **Settings ▸ General**, the top-bar menu, or **Help ▸ MetalCast Setup Guide**. **Launch at login** and a **menu-bar-only** mode without a Dock icon live in Settings ▸ General.
+- **Presets, Profiles & JSON Transfer:** Six built-in profiles — **Competitive FPS** (`⌘1`), **30 FPS Story Mode** (`⌘2`), **Retro CRT** (`⌘3`), **Lowest Latency** (`⌘4`), **30→60 Smooth**, and **HDR Cinema** — plus your own saved profiles (`⌘1`–`⌘9`). Export and import profiles as JSON from **Settings ▸ Profiles**; unknown fields from newer versions are preserved on round trip. Saved profiles include the capture mode and audio output, and `⌘0` undoes the last profile switch.
+  - **Lowest Latency** turns off every optional GPU and audio pass: Frame Generation, MetalFX spatial upscaling, CAS sharpening, de-banding, Retro CRT, 3D LUT, EDR/XDR highlight boost, neutral color, audio delay 0 ms, and Flat EQ, with 16:9 fit and no overscan/zoom/rotation. Press `⌘0` to go back to your previous settings.
+
+### Diagnostics
+- **Latency Benchmark:** **Settings ▸ Diagnostics** measures the time from macOS timestamping a captured frame to that frame appearing on screen, with p50/p95/p99, per-stage timings, and dropped and late frames. It excludes the console, the inside of the capture card, and the display panel, so it is not total input lag. Export a JSON report or raw JSONL samples.
+- **Command Line:**
+  ```bash
+  /Applications/MetalCast.app/Contents/MacOS/MetalCast --benchmark 30 --output report.json
+  ```
+  Add `--test-pattern sdr60`, `thirtyInSixty`, or `hdr10` to run without a card.
+- **Crash Awareness:** Recordings are finalized when you quit. After an unexpected exit, MetalCast points you to the crash reports macOS saved. Nothing is uploaded.
+
+### Streaming with OBS or Discord
+MetalCast does not install a virtual camera. In OBS, add a **macOS Screen Capture** source, choose **Window Capture**, and select the MetalCast window. In Discord, share the MetalCast window. Hide the HUD (`⌘I`) first if you don't want it on stream.
 
 ## Pipeline
 
@@ -88,11 +106,14 @@ flowchart LR
 | `⌘R` | Save 30s Replay Clip (`~/Movies/MetalCast/`) |
 | `⇧⌘M` | Mute / Unmute Audio |
 | `⌥⌘R` | Restart Capture Card |
+| `⌥⌘S` | Next Source |
+| `⌃⌘R` | Copy Discord Clip |
+| `⌘0` | Restore Settings From Before the Last Profile |
 | `⌘1` – `⌘9` | Switch Profiles (built-in: `⌘1` Competitive FPS, `⌘2` 30 FPS Story Mode, `⌘3` Retro CRT, `⌘4` Lowest Latency) |
 
 ## Installation
 
-1. Download **MetalCast-1.1.3-macOS.dmg** (or `.zip`) from the [Releases](https://github.com/froziiik/MetalCast/releases/latest) page.
+1. Download **MetalCast-1.1.4-macOS.dmg** (or `.zip`) from the [Releases](https://github.com/froziiik/MetalCast/releases/latest) page.
 2. Drag `MetalCast.app` into `/Applications`.
 3. Because builds are ad-hoc signed, if macOS Gatekeeper blocks the first launch, run:
    ```bash
@@ -115,6 +136,10 @@ Run the test suite from the terminal:
 ```bash
 xcodebuild -project MetalCast.xcodeproj -scheme MetalCast -configuration Debug -destination 'platform=macOS' test
 ```
+
+### Packaging a Release
+
+`scripts/release.sh` builds a universal app, DMG, zip, and Homebrew cask into `build/release-<version>/`. It is ad-hoc signed unless `DEVELOPER_ID` and `NOTARY_PROFILE` are set, in which case it is also notarized and stapled. The script's header explains how to store the credentials in your keychain.
 
 ## License
 
