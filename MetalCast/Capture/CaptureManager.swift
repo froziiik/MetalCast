@@ -124,6 +124,11 @@ final class CaptureManager {
             audioEngine.setEQPreset(settings.audioEQPreset, customGains: settings.customEQGains)
             updateEffectiveAudioGain()
             updateEffectiveRenderPause()
+            // Forced HDR changes which formats automatic mode picks.
+            if oldValue.hdrInputMode.prefersTenBit != settings.hdrInputMode.prefersTenBit,
+               isRunning, selectedCaptureMode == nil {
+                reconfigureSession()
+            }
         }
     }
 
@@ -583,7 +588,8 @@ final class CaptureManager {
         pipeline.configureAndStart(
             videoDeviceID: videoID,
             audioDeviceID: audioID,
-            mode: selectedCaptureMode
+            mode: selectedCaptureMode,
+            preferTenBit: settings.hdrInputMode.prefersTenBit
         )
     }
 
@@ -813,7 +819,7 @@ private final class CapturePipeline: NSObject,
         }
     }
 
-    func configureAndStart(videoDeviceID: String?, audioDeviceID: String?, mode: CaptureMode?) {
+    func configureAndStart(videoDeviceID: String?, audioDeviceID: String?, mode: CaptureMode?, preferTenBit: Bool) {
         sessionQueue.async { [weak self] in
             guard let self else { return }
 
@@ -866,7 +872,7 @@ private final class CapturePipeline: NSObject,
 
             let modes = CaptureMode.resolvedModes(for: videoDevice)
             let picked = mode.flatMap { CaptureMode.match($0, in: modes.map(\.mode)) }
-                ?? CaptureMode.automatic(from: modes.map(\.mode))
+                ?? CaptureMode.automatic(from: modes.map(\.mode), preferTenBit: preferTenBit)
             let chosen = modes.first { $0.mode == picked }
             var formatSummary = ""
             var preferredPixelFormat: OSType = kCVPixelFormatType_32BGRA
@@ -886,6 +892,9 @@ private final class CapturePipeline: NSObject,
                     if subType == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
                        subType == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange {
                         preferredPixelFormat = subType
+                    } else if chosen.mode.isTenBit {
+                        // Replaced by a 10-bit format below if the output supports one.
+                        preferredPixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
                     }
                 } catch {
                     // Fall back to device default format
@@ -904,6 +913,19 @@ private final class CapturePipeline: NSObject,
                 return
             }
             self.session.addOutput(self.videoOutput)
+            if chosen?.mode.isTenBit == true {
+                let available = self.videoOutput.availableVideoPixelFormatTypes
+                let tenBit = [
+                    kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+                    kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
+                ].first { available.contains($0) }
+                if let tenBit {
+                    self.videoOutput.videoSettings = [
+                        kCVPixelBufferPixelFormatTypeKey as String: tenBit,
+                        kCVPixelBufferMetalCompatibilityKey as String: true
+                    ]
+                }
+            }
 
             var hasAudio = false
             if let audioDeviceID,

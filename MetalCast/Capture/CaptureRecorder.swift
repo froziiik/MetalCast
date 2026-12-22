@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
+import VideoToolbox
 import os
 
 /// Handles instant lossless PNG screenshots from the rendered Metal texture
@@ -120,7 +121,7 @@ final class CaptureRecorder: @unchecked Sendable {
             if self.isBuffering {
                 if self.currentWriter == nil {
                     let dims = CMVideoFormatDescriptionGetDimensions(formatDesc)
-                    self.startNewSegment(width: Int(dims.width), height: Int(dims.height), startTime: pts)
+                    self.startNewSegment(width: Int(dims.width), height: Int(dims.height), startTime: pts, tenBit: Self.isTenBit(formatDesc))
                 } else if let start = self.currentSegmentStart,
                           CMTimeGetSeconds(CMTimeSubtract(pts, start)) >= self.segmentDurationSeconds {
                     self.rotateSegment(formatDesc: formatDesc, nextStartTime: pts)
@@ -134,7 +135,7 @@ final class CaptureRecorder: @unchecked Sendable {
             if self.isRecordingFull {
                 if self.fullWriter == nil {
                     let dims = CMVideoFormatDescriptionGetDimensions(formatDesc)
-                    self.setupFullRecordingWriter(width: Int(dims.width), height: Int(dims.height), startTime: pts)
+                    self.setupFullRecordingWriter(width: Int(dims.width), height: Int(dims.height), startTime: pts, tenBit: Self.isTenBit(formatDesc))
                 }
                 if self.fullRecordingStartedSession,
                    let vIn = self.fullVideoInput, vIn.isReadyForMoreMediaData {
@@ -231,7 +232,7 @@ final class CaptureRecorder: @unchecked Sendable {
 
     // MARK: - Private Segment Management
 
-    private func startNewSegment(width: Int, height: Int, startTime: CMTime) {
+    private func startNewSegment(width: Int, height: Int, startTime: CMTime, tenBit: Bool) {
         let url = tempDirectory.appendingPathComponent("seg_\(UUID().uuidString).mov")
         guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return }
 
@@ -239,10 +240,7 @@ final class CaptureRecorder: @unchecked Sendable {
             AVVideoCodecKey: AVVideoCodecType.hevc,
             AVVideoWidthKey: max(16, width),
             AVVideoHeightKey: max(16, height),
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: 16_000_000,
-                AVVideoExpectedSourceFrameRateKey: 60
-            ]
+            AVVideoCompressionPropertiesKey: Self.compressionProperties(bitRate: 16_000_000, tenBit: tenBit)
         ]
         let vInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
         vInput.expectsMediaDataInRealTime = true
@@ -272,7 +270,7 @@ final class CaptureRecorder: @unchecked Sendable {
     private func rotateSegment(formatDesc: CMFormatDescription, nextStartTime: CMTime) {
         finishCurrentSegmentSync()
         let dims = CMVideoFormatDescriptionGetDimensions(formatDesc)
-        startNewSegment(width: Int(dims.width), height: Int(dims.height), startTime: nextStartTime)
+        startNewSegment(width: Int(dims.width), height: Int(dims.height), startTime: nextStartTime, tenBit: Self.isTenBit(formatDesc))
     }
 
     private func finishCurrentSegmentSync() {
@@ -310,7 +308,7 @@ final class CaptureRecorder: @unchecked Sendable {
         completedSegments.removeAll()
     }
 
-    private func setupFullRecordingWriter(width: Int, height: Int, startTime: CMTime) {
+    private func setupFullRecordingWriter(width: Int, height: Int, startTime: CMTime, tenBit: Bool) {
         let moviesDir = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser
         let outputDir = moviesDir.appendingPathComponent("MetalCast", isDirectory: true)
@@ -323,10 +321,7 @@ final class CaptureRecorder: @unchecked Sendable {
             AVVideoCodecKey: AVVideoCodecType.hevc,
             AVVideoWidthKey: max(16, width),
             AVVideoHeightKey: max(16, height),
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: 20_000_000,
-                AVVideoExpectedSourceFrameRateKey: 60
-            ]
+            AVVideoCompressionPropertiesKey: Self.compressionProperties(bitRate: 20_000_000, tenBit: tenBit)
         ]
         let vIn = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
         vIn.expectsMediaDataInRealTime = true
@@ -359,6 +354,22 @@ final class CaptureRecorder: @unchecked Sendable {
         fullAudioInput = nil
         fullRecordingURL = nil
         fullRecordingStartedSession = false
+    }
+
+    private static func isTenBit(_ format: CMFormatDescription) -> Bool {
+        InputColorInfo.isTenBit(CMFormatDescriptionGetMediaSubType(format))
+    }
+
+    /// 10-bit input needs Main 10, or HDR recordings would be cut to 8 bits and band.
+    private static func compressionProperties(bitRate: Int, tenBit: Bool) -> [String: Any] {
+        var properties: [String: Any] = [
+            AVVideoAverageBitRateKey: bitRate,
+            AVVideoExpectedSourceFrameRateKey: 60
+        ]
+        if tenBit {
+            properties[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main10_AutoLevel as String
+        }
+        return properties
     }
 
     private static func timestampString() -> String {

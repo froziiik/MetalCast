@@ -378,6 +378,38 @@ struct SettingsView: View {
                 }
             }
 
+            Section("HDR Input") {
+                Picker("10-Bit Signal", selection: $captureManager.settings.hdrInputMode) {
+                    ForEach(HDRInputMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .help("Choose HDR10 if your card sends HDR but the picture looks washed out in Auto.")
+
+                Picker("Tone Mapping", selection: $captureManager.settings.hdrToneMapping) {
+                    ForEach(HDRToneMapping.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                sliderRow(
+                    title: "SDR White Level",
+                    valueText: "\(Int(captureManager.settings.hdrPaperWhiteNits.rounded())) nits",
+                    value: $captureManager.settings.hdrPaperWhiteNits,
+                    range: 100...400
+                )
+                sliderRow(
+                    title: "Source Peak Brightness",
+                    valueText: "\(Int(captureManager.settings.hdrSourcePeakNits.rounded())) nits",
+                    value: $captureManager.settings.hdrSourcePeakNits,
+                    range: 400...4_000
+                )
+                LabeledContent("Current Input", value: captureManager.isRunning
+                    ? captureManager.telemetry.inputColor.label : "—")
+                Text("Needs a 10-bit capture mode. Turn on Extended Dynamic Range for highlights above SDR white; otherwise HDR is tone mapped to SDR. If your card already tone maps, turn that off or use its SDR output.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Retro CRT Shader") {
                 Toggle("Enable CRT Post-Processing", isOn: $captureManager.settings.crtEnabled)
 

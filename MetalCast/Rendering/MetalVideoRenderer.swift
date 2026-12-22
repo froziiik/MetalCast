@@ -15,6 +15,7 @@ struct TelemetrySnapshot: Sendable {
     var pauseReason: FrameGenPauseReason = .none
     var isMetalFXActive: Bool = false
     var frameTimesMs: [Double] = []
+    var inputColor = InputColorInfo()
     var pacing = PacingSummary()
 
     var isStaticScenePaused: Bool {
@@ -112,6 +113,7 @@ private struct ColorGradingUniforms {
     var contrast: Float
     var vibrance: Float
     var brightnessBoost: Float
+    var transfer: Float = 0
 }
 
 private struct PostProcessUniforms {
@@ -128,6 +130,15 @@ private struct PostProcessUniforms {
     var splitEnabled: Float
     var splitPosition: Float
     var resolution: SIMD2<Float>
+    // HDR input only. Grading runs after tone mapping there; SDR is graded during ingest.
+    var hdrInput: Float = 0
+    var hdrClip: Float = 0
+    var paperWhiteNits: Float = 203
+    var sourcePeakNits: Float = 1_000
+    var targetPeakNits: Float = 203
+    var contrast: Float = 1
+    var vibrance: Float = 0
+    var brightnessBoost: Float = 1
 }
 
 /// Multi-pass zero-latency Metal renderer:
@@ -143,6 +154,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
 
     private let ingestBGRAPipeline: MTLRenderPipelineState
     private let ingestYCbCrPipeline: MTLRenderPipelineState
+    private let ingestYCbCr10Pipeline: MTLRenderPipelineState
     private let presentPipelineSDR: MTLRenderPipelineState
     private let presentPipelineEDR: MTLRenderPipelineState
 
@@ -157,12 +169,15 @@ final class MetalVideoRenderer: @unchecked Sendable {
     private var lastFrameGenEnabled = false
     private var lastFrameGenBackend = FrameGenBackend.metalWarp
     private var needsDisplayClear = false
+    private var inputColor = InputColorInfo()
+    private var latestColor = InputColorInfo()
 
     private struct PendingFrame {
         let source: MTLTexture
         let rawSource: MTLTexture
         let pair: FrameGenerator.PreparedPair?
         let frameStart: CFAbsoluteTime
+        let color: InputColorInfo
         let timing: FrameTiming
     }
     private var pendingFrame: PendingFrame?
@@ -191,6 +206,8 @@ final class MetalVideoRenderer: @unchecked Sendable {
         var topNotchFraction: Float = 0
         /// True while the host view drives presentation with a `CAMetalDisplayLink`.
         var hasDisplayLink: Bool = false
+        /// Current EDR headroom of the window's screen (1 = SDR only).
+        var edrHeadroom: Float = 1
     }
 
     private let layerLock = OSAllocatedUnfairLock<LayerBox>(initialState: LayerBox())
@@ -259,6 +276,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
         float contrast;
         float vibrance;
         float brightnessBoost;
+        float transfer; // 0 = SDR, 1 = PQ, 2 = HLG
     };
 
     struct PostProcessUniforms {
@@ -275,6 +293,14 @@ final class MetalVideoRenderer: @unchecked Sendable {
         float splitEnabled;
         float splitPosition;
         float2 resolution;
+        float hdrInput;
+        float hdrClip;
+        float paperWhiteNits;
+        float sourcePeakNits;
+        float targetPeakNits;
+        float contrast;
+        float vibrance;
+        float brightnessBoost;
     };
 
     vertex VertexOut vertexFullQuad(uint vertexID [[vertex_id]]) {
@@ -360,6 +386,73 @@ final class MetalVideoRenderer: @unchecked Sendable {
         return saturate(rgb);
     }
 
+    // MARK: HDR (mirrors HDRMath.swift)
+
+    inline float3 pqToNits(float3 signal) {
+        float3 p = pow(max(signal, 0.0), 1.0 / 78.84375);
+        return 10000.0 * pow(max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), 1.0 / 0.1593017578125);
+    }
+
+    inline float3 nitsToPQ(float3 nits) {
+        float3 y = pow(max(nits, 0.0) / 10000.0, 0.1593017578125);
+        return pow((0.8359375 + 18.8515625 * y) / (1.0 + 18.6875 * y), 78.84375);
+    }
+
+    // HLG inverse OETF + BT.2100 OOTF for a 1000-nit display.
+    inline float3 hlgToNits(float3 e) {
+        e = saturate(e);
+        float3 low = e * e / 3.0;
+        float3 high = (exp((e - 0.55991073) / 0.17883277) + 0.28466892) / 12.0;
+        float3 scene = select(high, low, e <= 0.5);
+        float y = dot(scene, float3(0.2627, 0.6780, 0.0593));
+        return 1000.0 * pow(max(y, 1e-6), 0.2) * scene;
+    }
+
+    inline float toneMapNits(float nits, float sourcePeak, float targetPeak) {
+        if (targetPeak >= sourcePeak) { return min(nits, targetPeak); }
+        float sourcePQ = nitsToPQ(float3(sourcePeak)).x;
+        float maxLum = nitsToPQ(float3(targetPeak)).x / sourcePQ;
+        float knee = max(0.0, 1.5 * maxLum - 0.5);
+        float e = min(nitsToPQ(float3(nits)).x / sourcePQ, 1.0);
+        if (e > knee) {
+            float t = (e - knee) / (1.0 - knee);
+            float t2 = t * t;
+            float t3 = t2 * t;
+            e = (2.0 * t3 - 3.0 * t2 + 1.0) * knee
+              + (t3 - 2.0 * t2 + t) * (1.0 - knee)
+              + (3.0 * t2 - 2.0 * t3) * maxLum;
+        }
+        return pqToNits(float3(e * sourcePQ)).x;
+    }
+
+    inline float3 encodeSRGB(float3 v) {
+        return select(1.055 * pow(max(v, 0.0031308), 1.0 / 2.4) - 0.055, v * 12.92, v <= 0.0031308);
+    }
+
+    // PQ BT.2020 signal to (extended) sRGB, where 1.0 is SDR white.
+    inline float3 displayFromPQ(float3 signal, constant PostProcessUniforms &u) {
+        float3 nits = pqToNits(signal);
+        // Scale by the brightest channel so highlights keep their hue.
+        float peak = max(nits.r, max(nits.g, nits.b));
+        if (u.hdrClip < 0.5 && peak > 0.0001) {
+            nits *= toneMapNits(peak, u.sourcePeakNits, u.targetPeakNits) / peak;
+        }
+        float3 rgb = float3(
+            dot(nits, float3( 1.6604910, -0.5876411, -0.0728499)),
+            dot(nits, float3(-0.1245505,  1.1328999, -0.0083494)),
+            dot(nits, float3(-0.0181508, -0.1005789,  1.1187297))
+        );
+        return encodeSRGB(clamp(rgb, 0.0, u.targetPeakNits) / u.paperWhiteNits);
+    }
+
+    inline float3 gradeHDR(float3 rgb, constant PostProcessUniforms &u) {
+        rgb = (rgb - 0.5) * u.contrast + 0.5;
+        float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
+        float sat = saturate(max(rgb.r, max(rgb.g, rgb.b)) - min(rgb.r, min(rgb.g, rgb.b)));
+        rgb = mix(float3(luma), rgb, 1.0 + u.vibrance * (1.0 - sat));
+        return max(rgb, 0.0) * u.brightnessBoost;
+    }
+
     fragment float4 fragmentIngestBGRA(
         VertexOut in [[stage_in]],
         texture2d<float, access::sample> colorTexture [[texture(0)]],
@@ -381,6 +474,14 @@ final class MetalVideoRenderer: @unchecked Sendable {
         float2 cbcr = cbcrTexture.sample(s, in.texCoord).rg;
         float3 ycbcr = float3(y, cbcr.x, cbcr.y) + u.offset;
         float3 rgb = u.colorMatrix * ycbcr;
+        // HDR stays PQ-encoded through frame generation, upscaling, and sharpening: those passes
+        // expect a perceptual 0...1 signal. Tone mapping happens once, when presenting.
+        if (u.transfer > 1.5) {
+            return float4(nitsToPQ(hlgToNits(rgb)), 1.0);
+        }
+        if (u.transfer > 0.5) {
+            return float4(saturate(rgb), 1.0);
+        }
         return float4(applyColorGrading(rgb, u), 1.0);
     }
 
@@ -408,7 +509,11 @@ final class MetalVideoRenderer: @unchecked Sendable {
                 return float4(1.0, 1.0, 1.0, 1.0);
             }
             if (in.screenUV.x < u.splitPosition) {
-                return float4(rawTexture.sample(s, uv).rgb, 1.0);
+                float3 raw = rawTexture.sample(s, uv).rgb;
+                if (u.hdrInput > 0.5) {
+                    raw = displayFromPQ(raw, u);
+                }
+                return float4(raw, 1.0);
             }
         }
 
@@ -460,10 +565,15 @@ final class MetalVideoRenderer: @unchecked Sendable {
             rgb = clamp(sharp, minRGB, maxRGB);
         }
 
+        if (u.hdrInput > 0.5) {
+            rgb = gradeHDR(displayFromPQ(rgb, u), u);
+        }
+
         // 3. Custom 3D .cube LUT Color Grading
         if (u.lutEnabled > 0.5 && u.lutIntensity > 0.005) {
             float3 lutSample = lutTexture.sample(s, saturate(rgb)).rgb;
-            rgb = mix(rgb, lutSample, u.lutIntensity);
+            // LUTs only cover SDR; carry anything brighter than white through unchanged.
+            rgb = mix(rgb, lutSample + max(rgb - 1.0, 0.0), u.lutIntensity);
         }
 
         // 4. Optional Retro CRT scanlines & aperture grille
@@ -480,6 +590,11 @@ final class MetalVideoRenderer: @unchecked Sendable {
             float3 grilleMask = mix(float3(1.0), grille, u.apertureGrille);
             float vig = saturate(1.0 - dot(centered * 0.45, centered * 0.45) * u.curvature * 4.0);
             rgb = rgb * scanMask * grilleMask * vig;
+        }
+
+        // Real HDR input already has highlights; boosting them again would tone map twice.
+        if (u.edrEnabled > 0.5 && u.hdrInput > 0.5) {
+            return float4(rgb, 1.0);
         }
 
         // 5. Perceptual SDR -> XDR Highlight Boost
@@ -526,6 +641,11 @@ final class MetalVideoRenderer: @unchecked Sendable {
         ycbcrDesc.fragmentFunction = ingestYCbCrFn
         ycbcrDesc.colorAttachments[0].pixelFormat = .bgra8Unorm
 
+        let ycbcr10Desc = MTLRenderPipelineDescriptor()
+        ycbcr10Desc.vertexFunction = fullQuadVert
+        ycbcr10Desc.fragmentFunction = ingestYCbCrFn
+        ycbcr10Desc.colorAttachments[0].pixelFormat = .rgb10a2Unorm
+
         let presentSDRDesc = MTLRenderPipelineDescriptor()
         presentSDRDesc.vertexFunction = aspectVert
         presentSDRDesc.fragmentFunction = presentFn
@@ -539,6 +659,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
         do {
             self.ingestBGRAPipeline = try device.makeRenderPipelineState(descriptor: bgraDesc)
             self.ingestYCbCrPipeline = try device.makeRenderPipelineState(descriptor: ycbcrDesc)
+            self.ingestYCbCr10Pipeline = try device.makeRenderPipelineState(descriptor: ycbcr10Desc)
             self.presentPipelineSDR = try device.makeRenderPipelineState(descriptor: presentSDRDesc)
             self.presentPipelineEDR = try device.makeRenderPipelineState(descriptor: presentEDRDesc)
         } catch {
@@ -578,6 +699,10 @@ final class MetalVideoRenderer: @unchecked Sendable {
         layerLock.withLock { box in
             box.topNotchFraction = max(0, min(0.25, fraction))
         }
+    }
+
+    func setEDRHeadroom(_ headroom: Float) {
+        layerLock.withLock { $0.edrHeadroom = max(1, headroom) }
     }
 
     /// Forgets everything learned about the previous source. Call when the capture session is rebuilt.
@@ -662,6 +787,12 @@ final class MetalVideoRenderer: @unchecked Sendable {
             lastFrameGenEnabled = settings.frameGenEnabled
             lastFrameGenBackend = settings.frameGenBackend
         }
+        inputColor = InputColorInfo.resolve(pixelBuffer: pixelBuffer, mode: settings.hdrInputMode)
+        if inputColor != latestColor {
+            // Interpolating between two encodings would flash.
+            resetFrameHistory()
+            latestColor = inputColor
+        }
         let timing = FrameTiming(captured: captureTime ?? arrival, arrived: arrival)
 
         if paced, pacedIngestSlots.wait(timeout: .now()) != .success { return }
@@ -683,7 +814,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
             guard let currentTarget = frameGenerator?.prepareCurrentFrameTarget(
                 width: width,
                 height: height,
-                pixelFormat: .bgra8Unorm
+                pixelFormat: inputColor.bitDepth > 8 ? .rgb10a2Unorm : .bgra8Unorm
             ) else {
                 return
             }
@@ -705,9 +836,10 @@ final class MetalVideoRenderer: @unchecked Sendable {
             if settings.splitScreenComparison {
                 if rawComparisonTexture == nil ||
                    rawComparisonTexture?.width != width ||
-                   rawComparisonTexture?.height != height {
+                   rawComparisonTexture?.height != height ||
+                   rawComparisonTexture?.pixelFormat != currentTarget.pixelFormat {
                     let desc = MTLTextureDescriptor.texture2DDescriptor(
-                        pixelFormat: .bgra8Unorm,
+                        pixelFormat: currentTarget.pixelFormat,
                         width: width,
                         height: height,
                         mipmapped: false
@@ -734,7 +866,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
                 let result = frameGenerator.encodePair(commandBuffer: ingestCmd, settings: settings)
                 pendingFrame = PendingFrame(
                     source: currentTarget, rawSource: rawTexForSplit, pair: result.pair, frameStart: frameStart,
-                    timing: timing
+                    color: inputColor, timing: timing
                 )
                 needsDisplayClear = false
                 ingestCmd.addCompletedHandler { [pacedIngestSlots] _ in pacedIngestSlots.signal() }
@@ -773,6 +905,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
                     source: presentTexA,
                     rawSource: rawTexForSplit,
                     settings: settings,
+                    color: inputColor,
                     timing: nil,
                     minimumDuration: settings.targetRefreshRate.frameIntervalSeconds
                 )
@@ -795,6 +928,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
                         source: presentTexB,
                         rawSource: rawTexForSplit,
                         settings: settings,
+                        color: inputColor,
                         timing: timing,
                         minimumDuration: minDuration
                     )
@@ -821,6 +955,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
                     source: presentTex,
                     rawSource: rawTexForSplit,
                     settings: settings,
+                    color: inputColor,
                     timing: timing,
                     minimumDuration: settings.targetRefreshRate.frameIntervalSeconds
                 )
@@ -880,7 +1015,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
         )
         guard encodeDrawable(
             drawable, commandBuffer: commandBuffer, topNotchFraction: layerState.topNotchFraction,
-            source: presentTexture, rawSource: frame.rawSource, settings: settings
+            source: presentTexture, rawSource: frame.rawSource, settings: settings, color: frame.color
         ) else { return }
         // Interpolated frames are not new content, so latency is measured on the real frame only.
         metrics.track(drawable, timing: phase >= 1 ? frame.timing : nil)
@@ -897,9 +1032,13 @@ final class MetalVideoRenderer: @unchecked Sendable {
     func captureLatestCGImage() -> CGImage? {
         renderLock.lock()
         defer { renderLock.unlock() }
-        guard let sourceTex = latestSourceTexture else { return nil }
+        guard var sourceTex = latestSourceTexture else { return nil }
         let width = sourceTex.width
         let height = sourceTex.height
+        if sourceTex.pixelFormat != .bgra8Unorm {
+            guard let converted = makeSDRCopy(of: sourceTex) else { return nil }
+            sourceTex = converted
+        }
         guard width > 0, height > 0 else { return nil }
 
         let bytesPerRow = width * 4
@@ -961,6 +1100,35 @@ final class MetalVideoRenderer: @unchecked Sendable {
             shouldInterpolate: false,
             intent: .defaultIntent
         )
+    }
+
+    /// Tone maps a 10-bit frame to 8-bit sRGB for screenshots.
+    private func makeSDRCopy(of source: MTLTexture) -> MTLTexture? {
+        let desc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: source.width, height: source.height, mipmapped: false
+        )
+        desc.usage = [.shaderRead, .renderTarget]
+        desc.storageMode = .private
+        guard let destination = device.makeTexture(descriptor: desc),
+              let commandBuffer = commandQueue.makeCommandBuffer() else { return nil }
+        // Only the color settings apply; screenshots are the ungeometried source frame.
+        var settings = RenderSettings()
+        let current = settingsLock.withLock { $0 }
+        settings.sharpening = 0
+        settings.debandingEnabled = false
+        settings.mirrorMode = .off
+        settings.hdrToneMapping = current.hdrToneMapping
+        settings.hdrPaperWhiteNits = current.hdrPaperWhiteNits
+        settings.hdrSourcePeakNits = current.hdrSourcePeakNits
+        settings.contrast = current.contrast
+        settings.vibrance = current.vibrance
+        settings.brightnessBoost = current.brightnessBoost
+        guard encodeComposite(
+            to: destination, commandBuffer: commandBuffer, topNotchFraction: 0,
+            source: source, rawSource: source, settings: settings, color: latestColor, usesLUT: false
+        ) else { return nil }
+        commandBuffer.commit()
+        return destination
     }
 
     func clear() {
@@ -1037,6 +1205,30 @@ final class MetalVideoRenderer: @unchecked Sendable {
         )
 
         switch pixelFormat {
+        case kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+             kCVPixelFormatType_420YpCbCr10BiPlanarFullRange:
+            guard let yTex = makeTexture(from: pixelBuffer, pixelFormat: .r16Unorm, planeIndex: 0),
+                  let cbcrTex = makeTexture(from: pixelBuffer, pixelFormat: .rg16Unorm, planeIndex: 1) else {
+                encoder.endEncoding()
+                return false
+            }
+            let conversion = HDRMath.tenBitConversion(
+                bt2020: inputColor.transfer.isHDR,
+                fullRange: pixelFormat == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
+            )
+            grading.colorMatrix = conversion.matrix
+            grading.offset = conversion.offset
+            switch inputColor.transfer {
+            case .sdr: grading.transfer = 0
+            case .pq: grading.transfer = 1
+            case .hlg: grading.transfer = 2
+            }
+            encoder.setRenderPipelineState(ingestYCbCr10Pipeline)
+            encoder.setFragmentTexture(yTex, index: 0)
+            encoder.setFragmentTexture(cbcrTex, index: 1)
+            encoder.setFragmentBytes(&grading, length: MemoryLayout<ColorGradingUniforms>.stride, index: 0)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+
         case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
              kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
             guard let yTex = makeTexture(from: pixelBuffer, pixelFormat: .r8Unorm, planeIndex: 0),
@@ -1120,6 +1312,9 @@ final class MetalVideoRenderer: @unchecked Sendable {
             desc.colorTextureFormat = source.pixelFormat
             desc.outputTextureFormat = source.pixelFormat
             desc.colorProcessingMode = .perceptual
+            // Never keep a scaler built for another size or format.
+            spatialScaler = nil
+            upscaledTexture = nil
 
             if let scaler = desc.makeSpatialScaler(device: device) {
                 let outDesc = MTLTextureDescriptor.texture2DDescriptor(
@@ -1155,13 +1350,14 @@ final class MetalVideoRenderer: @unchecked Sendable {
         source: MTLTexture,
         rawSource: MTLTexture,
         settings: RenderSettings,
+        color: InputColorInfo,
         timing: FrameTiming?,
         minimumDuration: CFTimeInterval?
     ) {
         guard let drawable = metalLayer.nextDrawable(),
               encodeDrawable(
                   drawable, commandBuffer: commandBuffer, topNotchFraction: topNotchFraction,
-                  source: source, rawSource: rawSource, settings: settings
+                  source: source, rawSource: rawSource, settings: settings, color: color
               ) else { return }
         metrics.track(drawable, timing: timing)
 
@@ -1178,9 +1374,25 @@ final class MetalVideoRenderer: @unchecked Sendable {
         topNotchFraction: Float,
         source: MTLTexture,
         rawSource: MTLTexture,
-        settings: RenderSettings
+        settings: RenderSettings,
+        color: InputColorInfo
     ) -> Bool {
+        encodeComposite(
+            to: drawable.texture, commandBuffer: commandBuffer, topNotchFraction: topNotchFraction,
+            source: source, rawSource: rawSource, settings: settings, color: color, usesLUT: true
+        )
+    }
 
+    private func encodeComposite(
+        to destination: MTLTexture,
+        commandBuffer: MTLCommandBuffer,
+        topNotchFraction: Float,
+        source: MTLTexture,
+        rawSource: MTLTexture,
+        settings: RenderSettings,
+        color: InputColorInfo,
+        usesLUT: Bool
+    ) -> Bool {
         let effectiveWidth = settings.rotation.swapsDimensions ? Float(source.height) : Float(source.width)
         let effectiveHeight = settings.rotation.swapsDimensions ? Float(source.width) : Float(source.height)
 
@@ -1196,8 +1408,8 @@ final class MetalVideoRenderer: @unchecked Sendable {
             mode: settings.aspectMode,
             videoWidth: effectiveWidth,
             videoHeight: effectiveHeight,
-            drawableWidth: Float(drawable.texture.width),
-            drawableHeight: Float(drawable.texture.height),
+            drawableWidth: Float(destination.width),
+            drawableHeight: Float(destination.height),
             topNotchFraction: topNotchFraction,
             crop: settings.overscanCrop,
             zoom: settings.customZoom,
@@ -1205,8 +1417,9 @@ final class MetalVideoRenderer: @unchecked Sendable {
             mirrorHorizontal: shouldMirror
         )
 
-        let activeLUT = lutLock.withLock { $0 }.texture
-        let isEDRDrawable = (drawable.texture.pixelFormat == .rgba16Float)
+        let activeLUT = usesLUT ? lutLock.withLock { $0 }.texture : nil
+        let isEDRDrawable = (destination.pixelFormat == .rgba16Float)
+        let headroom = isEDRDrawable && settings.edrEnabled ? layerLock.withLock { $0.edrHeadroom } : 1
         var postUniforms = PostProcessUniforms(
             crtEnabled: settings.crtEnabled ? 1.0 : 0.0,
             scanlineIntensity: settings.scanlineIntensity,
@@ -1220,11 +1433,20 @@ final class MetalVideoRenderer: @unchecked Sendable {
             lutIntensity: settings.lutIntensity,
             splitEnabled: settings.splitScreenComparison ? 1.0 : 0.0,
             splitPosition: settings.splitScreenPosition,
-            resolution: SIMD2<Float>(Float(source.width), Float(source.height))
+            resolution: SIMD2<Float>(Float(source.width), Float(source.height)),
+            hdrInput: color.transfer.isHDR ? 1 : 0,
+            hdrClip: settings.hdrToneMapping == .clip ? 1 : 0,
+            paperWhiteNits: settings.hdrPaperWhiteNits,
+            // HLG is converted for a 1000-nit display during ingest.
+            sourcePeakNits: color.transfer == .hlg ? 1_000 : settings.hdrSourcePeakNits,
+            targetPeakNits: settings.hdrPaperWhiteNits * headroom,
+            contrast: settings.contrast,
+            vibrance: settings.vibrance,
+            brightnessBoost: settings.brightnessBoost
         )
 
         let renderPass = MTLRenderPassDescriptor()
-        renderPass.colorAttachments[0].texture = drawable.texture
+        renderPass.colorAttachments[0].texture = destination
         renderPass.colorAttachments[0].loadAction = .clear
         renderPass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         renderPass.colorAttachments[0].storeAction = .store
@@ -1263,6 +1485,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
         isMetalFXActive: Bool?
     ) {
         metrics.recordEncode(milliseconds: (CFAbsoluteTimeGetCurrent() - frameStart) * 1000)
+        let color = inputColor
         let pacing = metrics.pacingSummary()
         let snapshot: TelemetrySnapshot? = telemetryLock.withLock { state in
             let frameDeltaMs = (frameStart - state.lastInputTime) * 1000.0
@@ -1298,6 +1521,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
                 pauseReason: state.pauseReason,
                 isMetalFXActive: state.isMetalFXActive,
                 frameTimesMs: state.recentFrameTimesMs,
+                inputColor: color,
                 pacing: pacing
             )
         }

@@ -59,6 +59,26 @@ enum FrameGenTarget: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// How to interpret 10-bit input.
+enum HDRInputMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case auto = "Auto (Signal Tags)"
+    case hdr10 = "HDR10 (PQ)"
+    case hlg = "HLG"
+    case sdr = "Off (Treat as SDR)"
+
+    var id: String { rawValue }
+
+    /// Forced HDR modes make automatic mode selection pick the card's 10-bit formats.
+    var prefersTenBit: Bool { self == .hdr10 || self == .hlg }
+}
+
+enum HDRToneMapping: String, Codable, CaseIterable, Identifiable, Sendable {
+    case bt2390 = "Smooth Roll-Off (BT.2390)"
+    case clip = "Clip Highlights"
+
+    var id: String { rawValue }
+}
+
 enum AspectMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case fit = "16:9 Fit"
     case fillBelowNotch = "Fill Below Notch"
@@ -145,6 +165,12 @@ struct RenderSettings: Codable, Equatable, Sendable {
     var lutPath: String? = nil         // Path to .cube 3D LUT file
     var lutIntensity: Float = 1.0      // 0.0 ... 1.0
 
+    // HDR Input (10-bit PQ / HLG)
+    var hdrInputMode: HDRInputMode = .auto
+    var hdrToneMapping: HDRToneMapping = .bt2390
+    var hdrPaperWhiteNits: Float = 203   // 100 ... 400, luminance shown at SDR white
+    var hdrSourcePeakNits: Float = 1_000 // 400 ... 4000, console's HDR calibration peak
+
     // Upscaling, Sharpening, De-Banding & Framing
     var metalFXUpscalingEnabled: Bool = true
     var sharpening: Float = 0.2        // 0.0 ... 1.0
@@ -199,6 +225,10 @@ struct RenderSettings: Codable, Equatable, Sendable {
         xdrHighlightBoost = try c.decodeIfPresent(Float.self, forKey: .xdrHighlightBoost) ?? 0.0
         lutPath = try c.decodeIfPresent(String.self, forKey: .lutPath)
         lutIntensity = try c.decodeIfPresent(Float.self, forKey: .lutIntensity) ?? 1.0
+        hdrInputMode = try c.decodeIfPresent(HDRInputMode.self, forKey: .hdrInputMode) ?? .auto
+        hdrToneMapping = try c.decodeIfPresent(HDRToneMapping.self, forKey: .hdrToneMapping) ?? .bt2390
+        hdrPaperWhiteNits = try c.decodeIfPresent(Float.self, forKey: .hdrPaperWhiteNits) ?? 203
+        hdrSourcePeakNits = try c.decodeIfPresent(Float.self, forKey: .hdrSourcePeakNits) ?? 1_000
         metalFXUpscalingEnabled = try c.decodeIfPresent(Bool.self, forKey: .metalFXUpscalingEnabled) ?? true
         sharpening = try c.decodeIfPresent(Float.self, forKey: .sharpening) ?? 0.2
         debandingEnabled = try c.decodeIfPresent(Bool.self, forKey: .debandingEnabled) ?? true

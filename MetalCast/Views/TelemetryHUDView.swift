@@ -22,6 +22,9 @@ struct TelemetryHUDView: View {
                             .font(.system(size: 11, weight: .medium, design: .monospaced))
                             .foregroundStyle(.secondary)
                     }
+                    if hudSettings.showResolution, telemetry.inputColor != InputColorInfo() {
+                        badge(telemetry.inputColor.label, tint: .yellow)
+                    }
                     if telemetry.isMetalFXActive {
                         badge("MetalFX", tint: .blue)
                     }

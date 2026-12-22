@@ -14,6 +14,8 @@ final class MetalLayerHostView: NSView, @preconcurrency CAMetalDisplayLinkDelega
     private weak var displayLinkRenderer: MetalVideoRenderer?
     private weak var renderer: MetalVideoRenderer?
     private var displayPaced = false
+    private var headroomTimer: Timer?
+    var onHeadroomChange: ((Float) -> Void)?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -55,6 +57,24 @@ final class MetalLayerHostView: NSView, @preconcurrency CAMetalDisplayLinkDelega
         super.viewDidMoveToWindow()
         updateDrawableSize()
         updateDisplayLink()
+        updateHeadroomPolling()
+    }
+
+    /// EDR headroom changes with display brightness and has no notification, so sample it.
+    private func updateHeadroomPolling() {
+        headroomTimer?.invalidate()
+        headroomTimer = nil
+        guard window != nil else { return }
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reportHeadroom() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        headroomTimer = timer
+        reportHeadroom()
+    }
+
+    private func reportHeadroom() {
+        onHeadroomChange?(Float(window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1))
     }
 
     func configureDisplayLink(renderer: MetalVideoRenderer?, enabled: Bool) {
@@ -170,6 +190,9 @@ struct MetalVideoView: NSViewRepresentable {
         view.onNotchFractionChange = { [weak renderer] fraction in
             renderer?.setTopNotchFraction(fraction)
         }
+        view.onHeadroomChange = { [weak renderer] headroom in
+            renderer?.setEDRHeadroom(headroom)
+        }
         view.configureDisplayLink(renderer: renderer, enabled: displayPaced)
         return view
     }
@@ -179,6 +202,9 @@ struct MetalVideoView: NSViewRepresentable {
         nsView.onPointerActivity = onPointerActivity
         nsView.onNotchFractionChange = { [weak renderer] fraction in
             renderer?.setTopNotchFraction(fraction)
+        }
+        nsView.onHeadroomChange = { [weak renderer] headroom in
+            renderer?.setEDRHeadroom(headroom)
         }
         if let metalLayer = nsView.metalLayer, let renderer {
             if metalLayer.device == nil {
@@ -192,6 +218,7 @@ struct MetalVideoView: NSViewRepresentable {
     static func dismantleNSView(_ nsView: MetalLayerHostView, coordinator: ()) {
         nsView.onDoubleClick = nil
         nsView.onPointerActivity = nil
+        nsView.onHeadroomChange = nil
         nsView.configureDisplayLink(renderer: nil, enabled: false)
     }
 }
