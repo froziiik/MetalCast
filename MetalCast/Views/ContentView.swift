@@ -10,6 +10,7 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var hideCursorTask: Task<Void, Never>?
     private static var didRunBenchmark = false
+    private static var didReportCrash = false
 
     var body: some View {
         ZStack {
@@ -73,6 +74,9 @@ struct ContentView: View {
             fullscreenController.onOcclusionChange = { [weak captureManager] occluded in
                 captureManager?.setWindowOccludedOrMinimized(occluded)
             }
+            AppDelegate.prepareForTermination = { [weak captureManager] in
+                await captureManager?.shutDown()
+            }
             if let arguments = BenchmarkArguments(ProcessInfo.processInfo.arguments), !Self.didRunBenchmark {
                 Self.didRunBenchmark = true
                 // A test pattern needs neither a card nor camera access.
@@ -81,6 +85,10 @@ struct ContentView: View {
                 return
             }
             await captureManager.start()
+            if CrashMonitor.shared.previousSessionCrashed, !Self.didReportCrash {
+                Self.didReportCrash = true
+                captureManager.showToast("MetalCast didn't quit normally last time — see Settings ▸ Diagnostics")
+            }
             // First launch: open the setup guide once permissions have been answered.
             if !onboardingCompleted {
                 try? await Task.sleep(for: .milliseconds(700))

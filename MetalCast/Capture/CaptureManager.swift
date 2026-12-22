@@ -219,9 +219,21 @@ final class CaptureManager {
         watchdogTask?.cancel()
         watchdogTask = nil
         endTestPattern()
+        if isRecording { toggleRecording() }
         powerAssertion.setPreventDisplaySleep(false)
         recorder.setReplayBufferEnabled(false)
         pipeline.stop()
+    }
+
+    /// Ends everything that must be finalized before the process exits.
+    func shutDown() async {
+        benchmark.cancel()
+        recordingTimerTask?.cancel()
+        isRecording = false
+        _ = await recorder.stopFullRecording()
+        stop()
+        await pipeline.waitUntilIdle()
+        await recorder.waitUntilIdle()
     }
 
     func selectVideoDevice(_ id: String?) {

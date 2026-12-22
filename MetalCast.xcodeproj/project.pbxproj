@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0D2AD09DC4655233A859C672 /* AppLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DB8B9775CCB50B0B0E4E432 /* AppLifecycle.swift */; };
 		14B56B738A30093ECB852301 /* CadenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56F4A802483A7C4E201A30A /* CadenceTests.swift */; };
 		19E6D0EB7100D5C08CCD13DD /* AppStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4083B3F7DB8DD2079431B8A7 /* AppStateTests.swift */; };
 		2A0EF8F4AD9B43DFB2CB8E0F /* PowerAssertionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 619449BDC9C9B46F3FBFA291 /* PowerAssertionManager.swift */; };
@@ -65,6 +66,7 @@
 		1283E4D73F358FE9E1A6C242 /* ProfileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileStore.swift; sourceTree = "<group>"; };
 		2572845C0A8646CD37371C6D /* FrameGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameGenerator.swift; sourceTree = "<group>"; };
 		2780F82AD8DED1E3A3A06CA7 /* DeviceBlacklistStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceBlacklistStore.swift; sourceTree = "<group>"; };
+		2DB8B9775CCB50B0B0E4E432 /* AppLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLifecycle.swift; sourceTree = "<group>"; };
 		39B2175BCEAE344C33245B9C /* HDRTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HDRTests.swift; sourceTree = "<group>"; };
 		4083B3F7DB8DD2079431B8A7 /* AppStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStateTests.swift; sourceTree = "<group>"; };
 		517DBB1468DB225454C68398 /* TelemetryHUDView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelemetryHUDView.swift; sourceTree = "<group>"; };
@@ -152,6 +154,7 @@
 		86ACAEBFAE6FE2A6F4BABB8E /* System */ = {
 			isa = PBXGroup;
 			children = (
+				2DB8B9775CCB50B0B0E4E432 /* AppLifecycle.swift */,
 				9B1785270A4E0C680B08F730 /* BenchmarkRunner.swift */,
 				07F8EFB554ED5EB25736DC8E /* LaunchAtLoginManager.swift */,
 				D45B4F069040DBB3EC7415D9 /* PerformanceRecorder.swift */,
@@ -322,6 +325,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0D2AD09DC4655233A859C672 /* AppLifecycle.swift in Sources */,
 				754CD9DD41A169EE1CAF64FE /* BenchmarkRunner.swift in Sources */,
 				5AEC1F7FBFEB46AB0185BA45 /* BorderlessFullscreenController.swift in Sources */,
 				B3A80A6A38E4B74E21939B90 /* CadenceDetector.swift in Sources */,

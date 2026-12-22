@@ -35,6 +35,27 @@ final class CaptureRecorder: @unchecked Sendable {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MetalCastReplayBuffer", isDirectory: true)
         self.tempDirectory = dir
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        Self.removeStaleSegments(in: dir)
+    }
+
+    /// Clears replay segments left behind by a crash. Recent files may belong to another running copy.
+    private static func removeStaleSegments(in directory: URL) {
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.contentModificationDateKey]
+        )) ?? []
+        for file in files where file.lastPathComponent.hasPrefix("seg_") {
+            let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            if let modified, modified < Date(timeIntervalSinceNow: -86_400) {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
+    /// Resumes once all queued writer work has run.
+    func waitUntilIdle() async {
+        await withCheckedContinuation { continuation in
+            writerQueue.async { continuation.resume() }
+        }
     }
 
     // MARK: - Lossless Screenshot (PNG)

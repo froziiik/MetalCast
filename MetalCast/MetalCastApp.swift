@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct MetalCastApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var captureManager = CaptureManager()
     @State private var fullscreenController = BorderlessFullscreenController()
     @State private var hudSettings = HUDSettings.load()

@@ -49,6 +49,19 @@ struct DiagnosticsView: View {
 
             Section("Troubleshooting") {
                 LabeledContent("Last Capture Issue", value: captureManager.lastCaptureIssue ?? "None this session")
+                if CrashMonitor.shared.previousSessionCrashed {
+                    Label("MetalCast didn't quit normally last time.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+                HStack {
+                    Button("Show Crash Reports in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting(CrashMonitor.crashReports())
+                    }
+                    .disabled(CrashMonitor.crashReports().isEmpty)
+                    Text("Reports stay on this Mac unless you send them.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
