@@ -30,6 +30,10 @@ xcodebuild -project MetalCast.xcodeproj -scheme MetalCast -configuration Release
   -destination 'generic/platform=macOS' -derivedDataPath "$out/DerivedData" \
   ONLY_ACTIVE_ARCH=NO build > "$out/build.log" 2>&1 || { tail -30 "$out/build.log" >&2; exit 1; }
 ditto "$out/DerivedData/Build/Products/Release/MetalCast.app" "$app"
+if otool -l "$app/Contents/MacOS/MetalCast" | grep -c __llvm_prf > /dev/null; then
+  echo "The build contains test-coverage instrumentation. Not packaging it." >&2
+  exit 1
+fi
 
 sign() { codesign --force --sign "${DEVELOPER_ID:--}" ${DEVELOPER_ID:+--timestamp} "$@"; }
 sign --options runtime --entitlements MetalCast/MetalCast.entitlements "$app"
