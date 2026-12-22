@@ -446,6 +446,17 @@ struct SettingsView: View {
             Section("Frame Generation") {
                 Toggle("Frame Generation (⌘G)", isOn: $captureManager.settings.frameGenEnabled)
 
+                Picker("Game Runs At", selection: $captureManager.settings.gameFrameRate) {
+                    ForEach(GameFrameRate.allCases) { rate in
+                        Text(rate.rawValue).tag(rate)
+                    }
+                }
+                .help("Auto finds 30 fps games inside a 60 Hz signal and interpolates only real frames.")
+                if captureManager.settings.frameGenEnabled, captureManager.settings.gameFrameRate == .auto,
+                   let detected = captureManager.telemetry.gameFPS {
+                    LabeledContent("Detected Game Rate", value: String(format: "%.0f fps", detected))
+                }
+
                 Picker("Refresh Lock", selection: $captureManager.settings.targetRefreshRate) {
                     ForEach(RefreshRateLock.allCases) { rate in
                         Text(rate.label).tag(rate)

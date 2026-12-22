@@ -16,6 +16,8 @@ struct TelemetrySnapshot: Sendable {
     var isMetalFXActive: Bool = false
     var frameTimesMs: [Double] = []
     var inputColor = InputColorInfo()
+    /// Detected or manually set game frame rate, when it differs from the capture rate.
+    var gameFPS: Double?
     var pacing = PacingSummary()
 
     var isStaticScenePaused: Bool {
@@ -72,6 +74,12 @@ struct FramePacing {
         let correction = (time - predicted) * 0.25
         pairStart = min(time, max(time - inputInterval * 0.25, predicted + correction))
         return true
+    }
+
+    /// Jumps to a newly detected content rate instead of easing towards it over many frames.
+    mutating func setInputInterval(_ interval: Double) {
+        inputInterval = interval
+        hasMeasuredInterval = true
     }
 
     /// Returns the phase for one display slot, or nil if this tick is too early.
@@ -169,6 +177,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
     private var lastFrameGenEnabled = false
     private var lastFrameGenBackend = FrameGenBackend.metalWarp
     private var needsDisplayClear = false
+    private var cadence = CadenceDetector()
     private var inputColor = InputColorInfo()
     private var latestColor = InputColorInfo()
 
@@ -710,6 +719,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
         renderLock.lock()
         defer { renderLock.unlock() }
         resetFrameHistory()
+        cadence = CadenceDetector()
     }
 
     func setRenderingPaused(_ paused: Bool) {
@@ -792,6 +802,27 @@ final class MetalVideoRenderer: @unchecked Sendable {
             // Interpolating between two encodings would flash.
             resetFrameHistory()
             latestColor = inputColor
+        }
+
+        if settings.frameGenEnabled, let signature = FrameSignature(pixelBuffer: pixelBuffer) {
+            let previousInterval = cadence.contentInterval(for: settings.gameFrameRate)
+            let decision = cadence.classify(signature, at: arrival, setting: settings.gameFrameRate)
+            let contentInterval = cadence.contentInterval(for: settings.gameFrameRate)
+            if (contentInterval == nil) != (previousInterval == nil) {
+                framePacing.setInputInterval(contentInterval ?? cadence.captureInterval)
+            }
+            switch decision {
+            case .repeatedFrame:
+                recordTelemetry(
+                    frameStart: frameStart, outputFramesProduced: 0, pauseReason: nil, isMetalFXActive: nil
+                )
+                return
+            case .sceneCut:
+                // Dropping the history shows the new scene as-is instead of morphing into it.
+                frameGenerator?.resetHistory()
+            case .newFrame:
+                break
+            }
         }
         let timing = FrameTiming(captured: captureTime ?? arrival, arrived: arrival)
 
@@ -920,7 +951,8 @@ final class MetalVideoRenderer: @unchecked Sendable {
                         targetHeight: drawableHeight,
                         enabled: settings.metalFXUpscalingEnabled
                     )
-                    let minDuration = settings.targetRefreshRate.frameIntervalSeconds ?? (1.0 / 120.0)
+                    let minDuration = settings.targetRefreshRate.frameIntervalSeconds
+                        ?? max(1.0 / 120.0, (cadence.contentInterval(for: settings.gameFrameRate) ?? 0) / 2)
                     encodePresentPass(
                         commandBuffer: realCmd,
                         metalLayer: metalLayer,
@@ -937,7 +969,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
                 recordTelemetry(
                     frameStart: frameStart,
                     outputFramesProduced: 2,
-                    pauseReason: .none,
+                    pauseReason: FrameGenPauseReason.none,
                     isMetalFXActive: usedFXA
                 )
             } else {
@@ -1481,10 +1513,11 @@ final class MetalVideoRenderer: @unchecked Sendable {
     private func recordTelemetry(
         frameStart: CFAbsoluteTime,
         outputFramesProduced: Int,
-        pauseReason: FrameGenPauseReason,
+        pauseReason: FrameGenPauseReason?,
         isMetalFXActive: Bool?
     ) {
         metrics.recordEncode(milliseconds: (CFAbsoluteTimeGetCurrent() - frameStart) * 1000)
+        let gameFPS = cadenceFPS
         let color = inputColor
         let pacing = metrics.pacingSummary()
         let snapshot: TelemetrySnapshot? = telemetryLock.withLock { state in
@@ -1499,7 +1532,9 @@ final class MetalVideoRenderer: @unchecked Sendable {
 
             state.inputFrameCount += 1
             state.outputFrameCount += outputFramesProduced
-            state.pauseReason = pauseReason
+            if let pauseReason {
+                state.pauseReason = pauseReason
+            }
             if let isMetalFXActive {
                 state.isMetalFXActive = isMetalFXActive
             }
@@ -1522,6 +1557,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
                 isMetalFXActive: state.isMetalFXActive,
                 frameTimesMs: state.recentFrameTimesMs,
                 inputColor: color,
+                gameFPS: gameFPS,
                 pacing: pacing
             )
         }
@@ -1529,6 +1565,13 @@ final class MetalVideoRenderer: @unchecked Sendable {
         if let snapshot {
             onTelemetryUpdate?(snapshot)
         }
+    }
+
+    private var cadenceFPS: Double? {
+        let settings = settingsLock.withLock { $0 }
+        guard settings.frameGenEnabled,
+              let interval = cadence.contentInterval(for: settings.gameFrameRate) else { return nil }
+        return 1 / interval
     }
 
     private func makeTexture(

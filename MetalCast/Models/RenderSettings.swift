@@ -79,6 +79,25 @@ enum HDRToneMapping: String, Codable, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 }
 
+/// The game's own frame rate, which can be lower than the capture feed's.
+enum GameFrameRate: String, Codable, CaseIterable, Identifiable, Sendable {
+    case auto = "Auto"
+    case fps30 = "30 fps"
+    case fps40 = "40 fps"
+    case fps60 = "60 fps"
+
+    var id: String { rawValue }
+
+    var interval: Double? {
+        switch self {
+        case .auto: return nil
+        case .fps30: return 1.0 / 30
+        case .fps40: return 1.0 / 40
+        case .fps60: return 1.0 / 60
+        }
+    }
+}
+
 enum AspectMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case fit = "16:9 Fit"
     case fillBelowNotch = "Fill Below Notch"
@@ -197,6 +216,7 @@ struct RenderSettings: Codable, Equatable, Sendable {
     var targetRefreshRate: RefreshRateLock = .auto
     var frameGenBackend: FrameGenBackend = .metalWarp
     var frameGenTarget: FrameGenTarget = .double
+    var gameFrameRate: GameFrameRate = .auto
     var usesDisplayPacedFrameGen: Bool { frameGenEnabled && frameGenBackend == .metalWarp }
     var hudProtectionEnabled: Bool = true
     var protectBottomLeftHUD: Bool = true
@@ -248,6 +268,7 @@ struct RenderSettings: Codable, Equatable, Sendable {
         targetRefreshRate = try c.decodeIfPresent(RefreshRateLock.self, forKey: .targetRefreshRate) ?? .auto
         frameGenBackend = try c.decodeIfPresent(FrameGenBackend.self, forKey: .frameGenBackend) ?? .metalWarp
         frameGenTarget = try c.decodeIfPresent(FrameGenTarget.self, forKey: .frameGenTarget) ?? .double
+        gameFrameRate = try c.decodeIfPresent(GameFrameRate.self, forKey: .gameFrameRate) ?? .auto
         hudProtectionEnabled = try c.decodeIfPresent(Bool.self, forKey: .hudProtectionEnabled) ?? true
         protectBottomLeftHUD = try c.decodeIfPresent(Bool.self, forKey: .protectBottomLeftHUD) ?? true
         protectTopRightHUD = try c.decodeIfPresent(Bool.self, forKey: .protectTopRightHUD) ?? true

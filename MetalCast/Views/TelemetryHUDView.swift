@@ -48,6 +48,9 @@ struct TelemetryHUDView: View {
                             label: frameGenEnabled ? "IN FPS" : "FPS",
                             value: String(format: "%.1f", telemetry.inputFPS)
                         )
+                        if let gameFPS = telemetry.gameFPS {
+                            metricColumn(label: "GAME", value: String(format: "%.0f", gameFPS))
+                        }
                         if frameGenEnabled {
                             metricColumn(
                                 label: "OUT FPS",
