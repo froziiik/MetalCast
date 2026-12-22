@@ -28,6 +28,8 @@ struct ContentView: View {
             // Empty / permission / error overlay when not actively streaming
             if !captureManager.isRunning {
                 statusOverlay
+            } else if captureManager.isSignalLost {
+                signalLostOverlay
             }
 
             // Optional user-configurable FPS & Info HUD (⌘I)
@@ -160,6 +162,29 @@ struct ContentView: View {
                 Spacer()
             }
         }
+    }
+
+    private var signalLostOverlay: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "video.slash")
+                .font(.system(size: 32, weight: .light))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text("No Video From the Capture Card")
+                .font(.system(size: 17, weight: .medium))
+            Text("Check that the console is on and HDCP is off. Video returns by itself when the signal does.")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 340)
+            Button("Restart Capture Card") {
+                captureManager.restartCaptureCard()
+            }
+            .buttonStyle(.borderedProminent)
+            .padding(.top, 4)
+        }
+        .padding(24)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
     }
 
     // MARK: - Status Overlay

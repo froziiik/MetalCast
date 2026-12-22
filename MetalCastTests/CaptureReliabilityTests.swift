@@ -48,4 +48,37 @@ final class CaptureReliabilityTests: XCTestCase {
         store.setMode(nil, forDevice: "card-a")
         XCTAssertNil(store.mode(forDevice: "card-a"))
     }
+
+    func testWatchdogRestartsAHungCardThenReportsSignalLost() {
+        var dog = CaptureWatchdog()
+        dog.sessionConfigured(at: 0, manualMode: false)
+        XCTAssertEqual(dog.evaluate(now: 5, lastFrame: 4.99), .none)
+        XCTAssertEqual(dog.evaluate(now: 7, lastFrame: 5), .none)
+
+        var now = 8.1
+        XCTAssertEqual(dog.evaluate(now: now, lastFrame: 5), .restart(attempt: 1))
+        for attempt in 2...CaptureWatchdog.maxAttempts {
+            dog.sessionConfigured(at: now, manualMode: false, isRecovery: true)
+            XCTAssertEqual(dog.evaluate(now: now + 5, lastFrame: 5), .none, "Startup gets longer than a stall")
+            now += 6
+            XCTAssertEqual(dog.evaluate(now: now, lastFrame: 5), .restart(attempt: attempt))
+        }
+        dog.sessionConfigured(at: now, manualMode: false, isRecovery: true)
+        now += 6
+        XCTAssertEqual(dog.evaluate(now: now, lastFrame: nil), .signalLost)
+        XCTAssertEqual(dog.evaluate(now: now + 60, lastFrame: nil), .none, "No endless restarts")
+        XCTAssertEqual(dog.evaluate(now: now + 61, lastFrame: now + 61), .recovered)
+        XCTAssertEqual(dog.evaluate(now: now + 62, lastFrame: now + 62), .none)
+    }
+
+    func testWatchdogRevertsAManualModeThatNeverShowsVideo() {
+        var dog = CaptureWatchdog()
+        dog.sessionConfigured(at: 10, manualMode: true)
+        // A frame from before the change does not count.
+        XCTAssertEqual(dog.evaluate(now: 16, lastFrame: 9.9), .revertMode)
+
+        // A manual mode that worked and later hangs is restarted, not discarded.
+        dog.sessionConfigured(at: 20, manualMode: true)
+        XCTAssertEqual(dog.evaluate(now: 24, lastFrame: 20.5), .restart(attempt: 1))
+    }
 }

@@ -580,6 +580,13 @@ final class MetalVideoRenderer: @unchecked Sendable {
         }
     }
 
+    /// Forgets everything learned about the previous source. Call when the capture session is rebuilt.
+    func resetSourceState() {
+        renderLock.lock()
+        defer { renderLock.unlock() }
+        resetFrameHistory()
+    }
+
     func setRenderingPaused(_ paused: Bool) {
         pausedLock.withLock { $0 = paused }
     }

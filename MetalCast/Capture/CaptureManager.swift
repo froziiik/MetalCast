@@ -78,12 +78,18 @@ final class CaptureManager {
     /// Modes offered by the selected card, and the manual choice (nil = automatic).
     private(set) var captureModes: [CaptureMode] = []
     private(set) var selectedCaptureMode: CaptureMode?
+    /// The card is connected but automatic restarts did not bring video back.
+    private(set) var isSignalLost = false
+    /// Most recent capture problem, kept after recovery for troubleshooting.
+    private(set) var lastCaptureIssue: String?
     private(set) var toastMessage: String?
     private(set) var cameraPermission: PermissionStatus = .unknown
     private(set) var microphonePermission: PermissionStatus = .unknown
 
     var autoLaunchOnUSBConnect = true
     private let modeStore = CaptureModeStore()
+    private var watchdog = CaptureWatchdog()
+    private var watchdogTask: Task<Void, Never>?
     private var isAppFocused = true
     private var isWindowOccluded = false
     private var recordingTimerTask: Task<Void, Never>?
@@ -171,6 +177,7 @@ final class CaptureManager {
                 self.isRunning = running
                 self.activeFormatSummary = summary
                 self.errorMessage = error
+                if let error { self.lastCaptureIssue = error }
                 self.powerAssertion.setPreventDisplaySleep(running)
                 if !running {
                     self.telemetry = TelemetrySnapshot()
@@ -183,6 +190,7 @@ final class CaptureManager {
         await requestPermissions()
         refreshDevices(autoSelect: true)
         observeDeviceNotifications()
+        startWatchdog()
 
         if cameraPermission == .authorized, selectedVideoDeviceID != nil {
             reconfigureSession()
@@ -194,6 +202,8 @@ final class CaptureManager {
             task.cancel()
         }
         notificationTasks.removeAll()
+        watchdogTask?.cancel()
+        watchdogTask = nil
         powerAssertion.setPreventDisplaySleep(false)
         recorder.setReplayBufferEnabled(false)
         pipeline.stop()
@@ -229,6 +239,43 @@ final class CaptureManager {
             return lhs.pixelFormat < rhs.pixelFormat
         }
         selectedCaptureMode = modeStore.mode(forDevice: id).flatMap { CaptureMode.match($0, in: captureModes) }
+    }
+
+    // MARK: - Automatic Recovery
+
+    private func startWatchdog() {
+        guard watchdogTask == nil else { return }
+        watchdogTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { return }
+                self.checkWatchdog()
+            }
+        }
+    }
+
+    private func checkWatchdog() {
+        guard isRunning, selectedVideoDeviceID != nil else { return }
+        switch watchdog.evaluate(now: CACurrentMediaTime(), lastFrame: pipeline.lastFrameTime) {
+        case .none:
+            break
+        case .restart(let attempt):
+            lastCaptureIssue = pipeline.lastRuntimeError ?? "The capture card stopped sending video."
+            showToast("No video — restarting card (\(attempt) of \(CaptureWatchdog.maxAttempts))…")
+            reconfigureSession(isRecovery: true)
+        case .revertMode:
+            let failed = selectedCaptureMode?.label ?? "The selected mode"
+            if let id = selectedVideoDeviceID { modeStore.setMode(nil, forDevice: id) }
+            selectedCaptureMode = nil
+            lastCaptureIssue = "\(failed) produced no video."
+            showToast("No video in that mode — back to Automatic")
+            reconfigureSession()
+        case .signalLost:
+            isSignalLost = true
+        case .recovered:
+            isSignalLost = false
+            showToast("Video restored")
+        }
     }
 
     func selectAudioDevice(_ id: String?) {
@@ -495,8 +542,12 @@ final class CaptureManager {
         }
     }
 
-    func reconfigureSession() {
+    func reconfigureSession(isRecovery: Bool = false) {
         guard cameraPermission == .authorized else { return }
+        watchdog.sessionConfigured(
+            at: CACurrentMediaTime(), manualMode: selectedCaptureMode != nil, isRecovery: isRecovery
+        )
+        if !isRecovery { isSignalLost = false }
         let videoID = selectedVideoDeviceID
         let isBuiltInCamera = videoID.flatMap { id in
             allVideoDevices.first(where: { $0.id == id }).map { !$0.isExternal }
@@ -604,7 +655,17 @@ final class CaptureManager {
             }
         }
 
-        notificationTasks = [connectedTask, disconnectedTask]
+        let wakeTask = Task { [weak self] in
+            for await _ in NSWorkspace.shared.notificationCenter.notifications(named: NSWorkspace.didWakeNotification) {
+                // USB devices take a moment to re-enumerate after sleep.
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled, let self else { break }
+                self.refreshDevices(autoSelect: self.selectedVideoDeviceID == nil)
+                self.reconfigureSession()
+            }
+        }
+
+        notificationTasks = [connectedTask, disconnectedTask, wakeTask]
     }
 
     private func matchAudioDevice(forVideoID videoID: String) -> String? {
@@ -650,9 +711,17 @@ private final class CapturePipeline: NSObject,
     var onSessionStateChange: (@Sendable (Bool, String, String?) -> Void)?
 
     private struct FrameState {
+        var lastFrame: Double?
         var clock: CMClock?
+        var runtimeError: String?
     }
     private let frameState = OSAllocatedUnfairLock<FrameState>(uncheckedState: FrameState())
+    private var runtimeErrorObserver: NSObjectProtocol?
+
+    /// Host time of the last video frame from the card, including frames dropped as late.
+    var lastFrameTime: Double? { frameState.withLockUnchecked { $0.lastFrame } }
+    var lastRuntimeError: String? { frameState.withLockUnchecked { $0.runtimeError } }
+
     init(
         renderer: MetalVideoRenderer?,
         audioEngine: DelayedAudioEngine,
@@ -675,6 +744,21 @@ private final class CapturePipeline: NSObject,
             AVLinearPCMIsNonInterleaved: true
         ]
         audioOutput.setSampleBufferDelegate(self, queue: audioOutputQueue)
+
+        // The session stops itself after a runtime error; the watchdog then sees the stall and rebuilds it.
+        runtimeErrorObserver = NotificationCenter.default.addObserver(
+            forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: nil
+        ) { [weak self] notification in
+            let error = notification.userInfo?[AVCaptureSessionErrorKey] as? Error
+            let description = error?.localizedDescription
+            self?.frameState.withLockUnchecked { $0.runtimeError = description }
+        }
+    }
+
+    deinit {
+        if let runtimeErrorObserver {
+            NotificationCenter.default.removeObserver(runtimeErrorObserver)
+        }
     }
 
     func stop() {
@@ -702,6 +786,17 @@ private final class CapturePipeline: NSObject,
                 self.renderer?.clear()
                 self.onSessionStateChange?(false, "", nil)
                 return
+            }
+
+            // A hung card only recovers when the session is fully stopped before being rebuilt.
+            if self.session.isRunning {
+                self.session.stopRunning()
+            }
+            self.audioEngine.stop()
+            self.renderer?.resetSourceState()
+            self.frameState.withLockUnchecked { state in
+                state.lastFrame = nil
+                state.runtimeError = nil
             }
 
             self.session.beginConfiguration()
@@ -819,7 +914,10 @@ private final class CapturePipeline: NSObject,
         if output === videoOutput {
             guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
             let now = CACurrentMediaTime()
-            let clock = frameState.withLockUnchecked { $0.clock }
+            let clock = frameState.withLockUnchecked { state -> CMClock? in
+                state.lastFrame = now
+                return state.clock
+            }
             renderer?.render(
                 pixelBuffer: pixelBuffer,
                 captureTime: Self.hostTime(of: sampleBuffer, clock: clock, now: now)
@@ -837,6 +935,7 @@ private final class CapturePipeline: NSObject,
         from connection: AVCaptureConnection
     ) {
         guard output === videoOutput else { return }
+        frameState.withLockUnchecked { $0.lastFrame = CACurrentMediaTime() }
         renderer?.metrics.recordCaptureDrop()
     }
 
