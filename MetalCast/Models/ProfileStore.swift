@@ -240,6 +240,20 @@ final class ProfileStore {
         retroCRT.screenCurvature = 0.10
         retroCRT.audioDelayMs = 0
 
+        // A 30 fps game in a 60 Hz feed: repeated frames are detected and only real ones interpolated.
+        var smooth60 = RenderSettings()
+        smooth60.frameGenEnabled = true
+        smooth60.frameGenTarget = .double
+        smooth60.gameFrameRate = .auto
+        smooth60.audioDelayMs = 33
+
+        // Forces PQ on 10-bit input, for cards that deliver HDR without tagging it.
+        var hdrCinema = RenderSettings()
+        hdrCinema.hdrInputMode = .hdr10
+        hdrCinema.hdrToneMapping = .bt2390
+        hdrCinema.edrEnabled = true
+        hdrCinema.debandingEnabled = false
+
         return [
             GameProfile(
                 id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
@@ -263,6 +277,18 @@ final class ProfileStore {
                 id: UUID(uuidString: "00000000-0000-0000-0000-000000000004")!,
                 name: "Lowest Latency",
                 settings: lowestLatency,
+                isBuiltIn: true
+            ),
+            GameProfile(
+                id: UUID(uuidString: "00000000-0000-0000-0000-000000000005")!,
+                name: "30→60 Smooth",
+                settings: smooth60,
+                isBuiltIn: true
+            ),
+            GameProfile(
+                id: UUID(uuidString: "00000000-0000-0000-0000-000000000006")!,
+                name: "HDR Cinema",
+                settings: hdrCinema,
                 isBuiltIn: true
             )
         ]

@@ -725,6 +725,12 @@ struct SettingsView: View {
                         }
                     }
                 }
+
+                Button("Restore Previous Settings") {
+                    captureManager.revertProfile()
+                }
+                .disabled(captureManager.settingsBeforeProfile == nil)
+                .help("Undoes the last profile switch (⌘0)")
             }
 
             Section("Save Current Settings") {
@@ -738,6 +744,9 @@ struct SettingsView: View {
                     }
                     .disabled(newProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+                Text("Includes the current capture mode and audio output, used when they are available.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Import & Export") {

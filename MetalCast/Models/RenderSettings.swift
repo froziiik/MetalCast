@@ -234,6 +234,10 @@ struct RenderSettings: Codable, Equatable, Sendable {
     // Replay Export
     var discordCompactReplay: Bool = false
 
+    // Stored only in saved profiles: the devices in use when the profile was saved.
+    var profileCaptureMode: CaptureMode? = nil
+    var profileAudioOutputUID: String? = nil
+
     init() {}
 
     init(from decoder: Decoder) throws {
@@ -282,6 +286,8 @@ struct RenderSettings: Codable, Equatable, Sendable {
         muteWhenUnfocused = try c.decodeIfPresent(Bool.self, forKey: .muteWhenUnfocused) ?? false
         pauseWhenMinimized = try c.decodeIfPresent(Bool.self, forKey: .pauseWhenMinimized) ?? true
         discordCompactReplay = try c.decodeIfPresent(Bool.self, forKey: .discordCompactReplay) ?? false
+        profileCaptureMode = try c.decodeIfPresent(CaptureMode.self, forKey: .profileCaptureMode)
+        profileAudioOutputUID = try c.decodeIfPresent(String.self, forKey: .profileAudioOutputUID)
     }
 }
 

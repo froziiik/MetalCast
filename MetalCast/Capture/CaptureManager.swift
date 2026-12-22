@@ -83,6 +83,8 @@ final class CaptureManager {
     /// Most recent capture problem, kept after recovery for troubleshooting.
     private(set) var lastCaptureIssue: String?
     private(set) var activeTestPattern: TestPattern?
+    /// Settings in use before the last profile was applied.
+    private(set) var settingsBeforeProfile: RenderSettings?
     let benchmark = BenchmarkRunner()
     private(set) var toastMessage: String?
     private(set) var cameraPermission: PermissionStatus = .unknown
@@ -538,9 +540,53 @@ final class CaptureManager {
         renderer?.setRenderingPaused(settings.pauseWhenMinimized && isWindowOccluded)
     }
 
+    /// Applies a profile's settings in one step, plus the capture mode and audio output saved with it
+    /// when those are available right now.
+    private func adopt(_ profileSettings: RenderSettings) {
+        settingsBeforeProfile = settings
+        var next = profileSettings
+        next.profileCaptureMode = nil
+        next.profileAudioOutputUID = nil
+        settings = next
+        if let uid = profileSettings.profileAudioOutputUID, uid != selectedAudioOutputDeviceUID,
+           audioOutputDevices.contains(where: { $0.uid == uid }) {
+            selectedAudioOutputDeviceUID = uid
+        }
+        if let saved = profileSettings.profileCaptureMode,
+           let mode = CaptureMode.match(saved, in: captureModes) {
+            selectCaptureMode(mode)
+        }
+    }
+
+    /// First-run suggestion based on what the card and display can do.
+    var recommendedProfile: (profile: GameProfile, reason: String)? {
+        guard isRunning, activeTestPattern == nil, let fastest = captureModes.map(\.fps).max() else { return nil }
+        let displayRate = NSScreen.main?.maximumFramesPerSecond ?? 60
+        let suggestion = Self.recommendation(cardMaxFPS: fastest, displayHz: displayRate)
+        return profileStore.profiles.first { $0.isBuiltIn && $0.name == suggestion.name }
+            .map { ($0, suggestion.reason) }
+    }
+
+    nonisolated static func recommendation(cardMaxFPS: Double, displayHz: Int) -> (name: String, reason: String) {
+        if cardMaxFPS < 50 {
+            return ("30→60 Smooth", "Your card tops out near \(Int(cardMaxFPS.rounded())) fps, so frame generation makes motion smoother.")
+        }
+        if displayHz > 60 {
+            return ("Competitive FPS", "Your card and \(displayHz) Hz display can show every frame without frame generation.")
+        }
+        return ("Lowest Latency", "Turns off optional processing for the quickest response on a 60 Hz display.")
+    }
+
+    func revertProfile() {
+        guard let previous = settingsBeforeProfile else { return }
+        settingsBeforeProfile = nil
+        settings = previous
+        showToast("Previous settings restored")
+    }
+
     func applyProfile(_ id: UUID) {
         if let profileSettings = profileStore.selectProfile(id) {
-            settings = profileSettings
+            adopt(profileSettings)
             if let name = profileStore.activeProfile?.name {
                 showToast("Profile: \(name)")
             }
@@ -549,7 +595,7 @@ final class CaptureManager {
 
     func applyProfile(at index: Int) {
         if let profileSettings = profileStore.selectProfile(at: index) {
-            settings = profileSettings
+            adopt(profileSettings)
             if let name = profileStore.activeProfile?.name {
                 showToast("Profile: \(name)")
             }
@@ -557,7 +603,10 @@ final class CaptureManager {
     }
 
     func saveCurrentAsProfile(name: String) {
-        profileStore.saveProfile(name: name, settings: settings)
+        var saved = settings
+        saved.profileCaptureMode = selectedCaptureMode
+        saved.profileAudioOutputUID = selectedAudioOutputDeviceUID
+        profileStore.saveProfile(name: name, settings: saved)
         showToast("Saved Profile: \(name)")
     }
 
@@ -737,7 +786,7 @@ final class CaptureManager {
         let data = try Data(contentsOf: url)
         let result = try profileStore.importProfiles(from: data)
         if let active = profileStore.activeProfile {
-            settings = active.settings
+            adopt(active.settings)
         }
         showToast("Imported \(result.added) new, updated \(result.updated)")
         return result

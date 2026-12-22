@@ -30,4 +30,29 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(hud.corner, .bottomRight)
         XCTAssertFalse(hud.showPacing)
     }
+
+    func testNewSettingsRoundTripAndDefaults() throws {
+        let legacy = try JSONDecoder().decode(RenderSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(legacy, RenderSettings())
+
+        var settings = RenderSettings()
+        settings.hdrInputMode = .hlg
+        settings.hdrToneMapping = .clip
+        settings.hdrPaperWhiteNits = 250
+        settings.hdrSourcePeakNits = 1_500
+        settings.gameFrameRate = .fps40
+        settings.rgbRange = .auto
+        settings.profileAudioOutputUID = "dac"
+        settings.profileCaptureMode = CaptureMode(width: 2560, height: 1440, fps: 120, pixelFormat: 0x34323076)
+        XCTAssertEqual(try JSONDecoder().decode(RenderSettings.self, from: JSONEncoder().encode(settings)), settings)
+    }
+
+    @MainActor
+    func testRecommendedProfilesExist() {
+        let names = Set(ProfileStore.defaultProfiles().map(\.name))
+        for (fps, display) in [(30.0, 60), (60.0, 120), (60.0, 60)] {
+            XCTAssertTrue(names.contains(CaptureManager.recommendation(cardMaxFPS: fps, displayHz: display).name))
+        }
+        XCTAssertTrue(names.isSuperset(of: ["30→60 Smooth", "HDR Cinema"]))
+    }
 }

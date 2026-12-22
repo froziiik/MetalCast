@@ -80,7 +80,7 @@ final class MetalCastTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let store = ProfileStore(defaults: defaults)
-        XCTAssertEqual(store.profiles.count, 4)
+        XCTAssertEqual(store.profiles.count, 6)
         XCTAssertEqual(store.profiles[0].name, "Competitive FPS")
         XCTAssertEqual(store.profiles[1].name, "30 FPS Story Mode")
         XCTAssertEqual(store.profiles[2].name, "Retro CRT")
@@ -90,23 +90,23 @@ final class MetalCastTests: XCTestCase {
         custom.audioDelayMs = 42
         custom.frameGenEnabled = true
         store.saveProfile(name: "Halo Custom", settings: custom)
-        XCTAssertEqual(store.profiles.count, 5)
+        XCTAssertEqual(store.profiles.count, 7)
 
         // Reload from same UserDefaults suite
         let reloaded = ProfileStore(defaults: defaults)
-        XCTAssertEqual(reloaded.profiles.count, 5)
+        XCTAssertEqual(reloaded.profiles.count, 7)
         XCTAssertEqual(reloaded.activeProfile?.name, "Halo Custom")
         XCTAssertEqual(reloaded.activeProfile?.settings.audioDelayMs, 42)
 
         // Built-in profiles cannot be deleted
         let builtInID = reloaded.profiles[0].id
         reloaded.deleteProfile(builtInID)
-        XCTAssertEqual(reloaded.profiles.count, 5)
+        XCTAssertEqual(reloaded.profiles.count, 7)
 
         // Custom profile can be deleted
         let customID = reloaded.profiles.last!.id
         reloaded.deleteProfile(customID)
-        XCTAssertEqual(reloaded.profiles.count, 4)
+        XCTAssertEqual(reloaded.profiles.count, 6)
     }
 
     func testAudioRingBufferBoostIsLimitedToFullScale() {
@@ -171,7 +171,7 @@ final class MetalCastTests: XCTestCase {
     @MainActor
     func testLowestLatencyBuiltInProfileAndMigration() throws {
         let builtIns = ProfileStore.defaultProfiles()
-        XCTAssertEqual(builtIns.count, 4)
+        XCTAssertEqual(builtIns.count, 6)
         let lowest = builtIns[3]
         XCTAssertEqual(lowest.id.uuidString, "00000000-0000-0000-0000-000000000004")
         XCTAssertEqual(lowest.name, "Lowest Latency")
@@ -197,13 +197,13 @@ final class MetalCastTests: XCTestCase {
         testDefaults.set(try JSONEncoder().encode(legacyProfiles), forKey: "com.metalcast.profiles.v1")
 
         let store = ProfileStore(defaults: testDefaults)
-        XCTAssertEqual(store.profiles.count, 4)
-        XCTAssertEqual(store.profiles.last?.name, "Lowest Latency")
-        XCTAssertEqual(store.profiles.last?.settings.metalFXUpscalingEnabled, false)
+        XCTAssertEqual(store.profiles.count, 6)
+        XCTAssertEqual(store.profiles[3].name, "Lowest Latency")
+        XCTAssertEqual(store.profiles[3].settings.metalFXUpscalingEnabled, false)
 
         // Migration is idempotent across reloads.
         let reloaded = ProfileStore(defaults: testDefaults)
-        XCTAssertEqual(reloaded.profiles.count, 4)
+        XCTAssertEqual(reloaded.profiles.count, 6)
     }
 
     func testProfileTransferPreservesUnknownFields() throws {
@@ -270,11 +270,11 @@ final class MetalCastTests: XCTestCase {
         let exported = try source.exportProfilesData()
 
         let destination = ProfileStore(defaults: destDefaults)
-        // A fresh store already has the four built-ins: importing updates them and adds Halo Custom.
+        // A fresh store already has the six built-ins: importing updates them and adds Halo Custom.
         let result = try destination.importProfiles(from: exported)
-        XCTAssertEqual(result.updated, 4)
+        XCTAssertEqual(result.updated, 6)
         XCTAssertEqual(result.added, 1)
-        XCTAssertEqual(destination.profiles.count, 5)
+        XCTAssertEqual(destination.profiles.count, 7)
         let halo = try XCTUnwrap(destination.profiles.first(where: { $0.name == "Halo Custom" }))
         XCTAssertEqual(halo.settings.audioDelayMs, 42)
         XCTAssertEqual(halo.settings.audioEQPreset, .custom)
@@ -284,14 +284,14 @@ final class MetalCastTests: XCTestCase {
         // Re-importing updates in place instead of duplicating profiles.
         let again = try destination.importProfiles(from: exported)
         XCTAssertEqual(again.added, 0)
-        XCTAssertEqual(again.updated, 5)
-        XCTAssertEqual(destination.profiles.count, 5)
+        XCTAssertEqual(again.updated, 7)
+        XCTAssertEqual(destination.profiles.count, 7)
 
         // Bare [GameProfile] arrays are accepted as well as the versioned envelope.
         let bare = try JSONEncoder().encode([GameProfile(name: "Bare Import", settings: RenderSettings())])
         let bareResult = try destination.importProfiles(from: bare)
         XCTAssertEqual(bareResult.added, 1)
-        XCTAssertEqual(destination.profiles.count, 6)
+        XCTAssertEqual(destination.profiles.count, 8)
 
         // Empty files are rejected with a readable error.
         XCTAssertThrowsError(try destination.importProfiles(from: Data("[]".utf8))) { error in

@@ -463,6 +463,23 @@ struct OnboardingView: View {
                 value: captureManager.selectedAudioOutputDeviceName
             )
 
+            if let recommendation = captureManager.recommendedProfile {
+                HStack(alignment: .top) {
+                    summaryRow(
+                        icon: "sparkles",
+                        tint: .purple,
+                        title: "Suggested profile: \(recommendation.profile.name)",
+                        value: recommendation.reason
+                    )
+                    Spacer()
+                    Button("Apply") {
+                        captureManager.applyProfile(recommendation.profile.id)
+                    }
+                    .controlSize(.small)
+                    .disabled(captureManager.profileStore.activeProfileID == recommendation.profile.id)
+                }
+            }
+
             Divider()
 
             Text("Handy shortcuts")

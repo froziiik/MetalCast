@@ -154,6 +154,14 @@ struct MetalCastApp: App {
                         }
                     }
                 }
+
+                Divider()
+
+                Button("Restore Previous Settings") {
+                    captureManager.revertProfile()
+                }
+                .keyboardShortcut("0", modifiers: .command)
+                .disabled(captureManager.settingsBeforeProfile == nil)
             }
         }
 
@@ -240,6 +248,11 @@ struct MetalCastApp: App {
                              : profile.name)
                     }
                 }
+                Divider()
+                Button("Restore Previous Settings") {
+                    captureManager.revertProfile()
+                }
+                .disabled(captureManager.settingsBeforeProfile == nil)
             }
 
             Divider()
