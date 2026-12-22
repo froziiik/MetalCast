@@ -288,6 +288,7 @@ struct MetalCastApp: App {
             Image("MenuBarIcon")
                 .renderingMode(.template)
                 .accessibilityLabel("MetalCast")
+                .onAppear { captureManager.loadDevicesIfNeeded() }
         }
     }
 

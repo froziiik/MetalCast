@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreMedia
 import CoreVideo
 import XCTest
@@ -51,6 +52,20 @@ final class CaptureReliabilityTests: XCTestCase {
             "1920×1080 · 60 fps"
         )
         XCTAssertEqual(CaptureMode.summary(width: 1920, height: 1080, frameDuration: .invalid), "1920×1080")
+    }
+
+    @MainActor
+    func testSourcesLoadWithoutTheViewerWindow() throws {
+        let connected = AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.external, .builtInWideAngleCamera], mediaType: .video, position: .unspecified
+        ).devices.map(\.uniqueID)
+        try XCTSkipIf(connected.isEmpty, "No camera or capture card connected")
+
+        let manager = CaptureManager()
+        XCTAssertTrue(manager.allVideoDevices.isEmpty)
+        manager.loadDevicesIfNeeded()
+        XCTAssertEqual(Set(manager.allVideoDevices.map(\.id)), Set(connected))
+        XCTAssertFalse(manager.isRunning, "Listing sources must not start capture")
     }
 
     func testCaptureModeIsRememberedPerCard() throws {

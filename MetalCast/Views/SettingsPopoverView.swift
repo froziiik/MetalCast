@@ -54,6 +54,7 @@ struct SettingsView: View {
                 }
         }
         .frame(width: 540)
+        .onAppear { captureManager.loadDevicesIfNeeded() }
     }
 
     // MARK: - General

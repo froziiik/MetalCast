@@ -203,9 +203,11 @@ final class CaptureManager {
     }
 
     func start() async {
-        await requestPermissions()
-        refreshDevices(autoSelect: true)
+        // Listing devices needs no permission, so do not leave the list empty while macOS asks for access.
         observeDeviceNotifications()
+        refreshDevices(autoSelect: true)
+        await requestPermissions()
+        refreshDevices(autoSelect: selectedVideoDeviceID == nil)
         startWatchdog()
 
         if cameraPermission == .authorized, selectedVideoDeviceID != nil {
@@ -672,6 +674,17 @@ final class CaptureManager {
 
     func refreshAudioOutputDevices() {
         audioOutputDevices = AudioOutputDeviceDiscovery.listOutputDevices()
+    }
+
+    /// Updates the source list when nothing else keeps it current. `start()` only runs with the viewer
+    /// window, but Settings and the menu bar can be opened without it.
+    func loadDevicesIfNeeded() {
+        guard allVideoDevices.isEmpty || notificationTasks.isEmpty else { return }
+        refreshDevices(autoSelect: selectedVideoDeviceID == nil)
+        // Capture itself still waits for the viewer.
+        if watchdogTask != nil, selectedVideoDeviceID != nil, !isRunning, activeTestPattern == nil {
+            reconfigureSession()
+        }
     }
 
     func refreshDevices(autoSelect: Bool = false) {
