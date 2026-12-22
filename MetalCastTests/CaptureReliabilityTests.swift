@@ -1,3 +1,4 @@
+import CoreMedia
 import CoreVideo
 import XCTest
 @testable import MetalCast
@@ -29,6 +30,27 @@ final class CaptureReliabilityTests: XCTestCase {
         XCTAssertEqual(CaptureMode.offeredRates(min: 60, max: 60), [60])
         XCTAssertEqual(CaptureMode.offeredRates(min: 1, max: 120), [30, 50, 60, 120])
         XCTAssertEqual(CaptureMode.offeredRates(min: 59.94, max: 59.94), [59.94])
+    }
+
+    func testFrameRateResetIsDetected() {
+        let sixty = CMTime(value: 1, timescale: 60)
+        XCTAssertFalse(CaptureMode.isSameRate(CMTime(value: 1, timescale: 25), sixty), "The reset from issue #2")
+        XCTAssertFalse(CaptureMode.isSameRate(CMTime(value: 1_001, timescale: 60_000), sixty), "59.94 is not 60")
+        XCTAssertTrue(CaptureMode.isSameRate(CMTime(value: 166_667, timescale: 10_000_000), sixty), "UVC rounding")
+        XCTAssertFalse(CaptureMode.isSameRate(.invalid, sixty))
+        XCTAssertFalse(CaptureMode.isSameRate(.zero, sixty))
+    }
+
+    func testFormatSummaryShowsTheActualRate() {
+        XCTAssertEqual(
+            CaptureMode.summary(width: 1920, height: 1080, frameDuration: CMTime(value: 1, timescale: 25)),
+            "1920×1080 · 25 fps"
+        )
+        XCTAssertEqual(
+            CaptureMode.summary(width: 1920, height: 1080, frameDuration: CMTime(value: 166_667, timescale: 10_000_000)),
+            "1920×1080 · 60 fps"
+        )
+        XCTAssertEqual(CaptureMode.summary(width: 1920, height: 1080, frameDuration: .invalid), "1920×1080")
     }
 
     func testCaptureModeIsRememberedPerCard() throws {

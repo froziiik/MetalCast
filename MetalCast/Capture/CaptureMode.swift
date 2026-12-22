@@ -92,6 +92,19 @@ struct CaptureMode: Codable, Hashable, Identifiable, Sendable {
         return common.filter { $0 >= minimum - 0.01 && $0 < maximum - 0.5 } + [maximum]
     }
 
+    /// Whether two frame durations mean the same rate. Keeps 59.94 and 60 fps apart.
+    static func isSameRate(_ lhs: CMTime, _ rhs: CMTime) -> Bool {
+        guard lhs.isNumeric, rhs.isNumeric, lhs.seconds > 0, rhs.seconds > 0 else { return false }
+        return abs(1 / lhs.seconds - 1 / rhs.seconds) < 0.01
+    }
+
+    /// "1920×1080 · 60 fps", without the rate if the device reports no usable duration.
+    static func summary(width: Int, height: Int, frameDuration: CMTime) -> String {
+        let size = "\(width)×\(height)"
+        guard frameDuration.isNumeric, frameDuration.seconds > 0 else { return size }
+        return "\(size) · \(Int((1 / frameDuration.seconds).rounded())) fps"
+    }
+
     struct Resolved {
         let mode: CaptureMode
         let format: AVCaptureDevice.Format

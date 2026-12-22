@@ -938,6 +938,8 @@ private final class CapturePipeline: NSObject,
     private let frameState = OSAllocatedUnfairLock<FrameState>(uncheckedState: FrameState())
     private var runtimeErrorObserver: NSObjectProtocol?
 
+    private static let logger = Logger(subsystem: "com.metalcast", category: "capture")
+
     /// Host time of the last video frame from the card, including frames dropped as late.
     var lastFrameTime: Double? { frameState.withLockUnchecked { $0.lastFrame } }
     var lastRuntimeError: String? { frameState.withLockUnchecked { $0.runtimeError } }
@@ -1058,16 +1060,18 @@ private final class CapturePipeline: NSObject,
             var formatSummary = ""
             var preferredPixelFormat: OSType = kCVPixelFormatType_32BGRA
 
+            // Held until the session is running: startRunning() can otherwise put the card back on its
+            // default frame rate (issue #2, 25 fps on MS2130S cards).
+            var isDeviceLocked = false
+            defer {
+                if isDeviceLocked { videoDevice.unlockForConfiguration() }
+            }
+
             if let chosen {
                 do {
                     try videoDevice.lockForConfiguration()
-                    videoDevice.activeFormat = chosen.format
-                    videoDevice.activeVideoMinFrameDuration = chosen.frameDuration
-                    videoDevice.activeVideoMaxFrameDuration = chosen.frameDuration
-                    videoDevice.unlockForConfiguration()
-
-                    let fps = Int(chosen.mode.fps.rounded())
-                    formatSummary = "\(chosen.mode.width)×\(chosen.mode.height) · \(fps) fps"
+                    isDeviceLocked = true
+                    Self.apply(chosen, to: videoDevice)
 
                     let subType = CMFormatDescriptionGetMediaSubType(chosen.format.formatDescription)
                     if subType == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
@@ -1079,6 +1083,7 @@ private final class CapturePipeline: NSObject,
                     }
                 } catch {
                     // Fall back to device default format
+                    Self.logger.error("Could not lock the video device: \(error.localizedDescription, privacy: .public)")
                 }
             }
 
@@ -1122,15 +1127,8 @@ private final class CapturePipeline: NSObject,
 
             self.session.commitConfiguration()
 
-            if let chosen {
-                do {
-                    try videoDevice.lockForConfiguration()
-                    videoDevice.activeVideoMinFrameDuration = chosen.frameDuration
-                    videoDevice.activeVideoMaxFrameDuration = chosen.frameDuration
-                    videoDevice.unlockForConfiguration()
-                } catch {
-                    // Non-fatal
-                }
+            if let chosen, isDeviceLocked {
+                Self.apply(chosen, to: videoDevice)
             }
 
             if hasAudio {
@@ -1142,11 +1140,41 @@ private final class CapturePipeline: NSObject,
             if !self.session.isRunning {
                 self.session.startRunning()
             }
+            if let chosen {
+                if isDeviceLocked, Self.apply(chosen, to: videoDevice) {
+                    Self.logger.notice("The mode changed while the session started; set it again")
+                }
+                // Report what the card is really using, not what was requested.
+                let dims = CMVideoFormatDescriptionGetDimensions(videoDevice.activeFormat.formatDescription)
+                formatSummary = CaptureMode.summary(
+                    width: Int(dims.width), height: Int(dims.height),
+                    frameDuration: videoDevice.activeVideoMinFrameDuration
+                )
+            }
             let clock = self.session.synchronizationClock
             self.frameState.withLockUnchecked { $0.clock = clock }
 
             self.onSessionStateChange?(self.session.isRunning, formatSummary, nil)
         }
+    }
+
+    /// Sets the format and frame rate where they differ from `target`. The device must be locked.
+    /// Returns whether anything had to be set.
+    @discardableResult
+    private static func apply(_ target: CaptureMode.Resolved, to device: AVCaptureDevice) -> Bool {
+        var changed = false
+        // The format goes first: setting a duration the active format does not support raises an exception.
+        if device.activeFormat != target.format {
+            device.activeFormat = target.format
+            changed = true
+        }
+        if !CaptureMode.isSameRate(device.activeVideoMinFrameDuration, target.frameDuration)
+            || !CaptureMode.isSameRate(device.activeVideoMaxFrameDuration, target.frameDuration) {
+            device.activeVideoMinFrameDuration = target.frameDuration
+            device.activeVideoMaxFrameDuration = target.frameDuration
+            changed = true
+        }
+        return changed
     }
 
     func captureOutput(
