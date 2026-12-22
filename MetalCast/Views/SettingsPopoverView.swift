@@ -46,8 +46,13 @@ struct SettingsView: View {
                 .tabItem {
                     Label("Profiles", systemImage: "square.stack")
                 }
+
+            DiagnosticsView(captureManager: captureManager)
+                .tabItem {
+                    Label("Diagnostics", systemImage: "stethoscope")
+                }
         }
-        .frame(width: 480)
+        .frame(width: 540)
     }
 
     // MARK: - General

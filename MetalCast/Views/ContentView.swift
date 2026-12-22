@@ -9,6 +9,7 @@ struct ContentView: View {
     @AppStorage(OnboardingWindow.completedKey) private var onboardingCompleted = false
     @Environment(\.openWindow) private var openWindow
     @State private var hideCursorTask: Task<Void, Never>?
+    private static var didRunBenchmark = false
 
     var body: some View {
         ZStack {
@@ -71,6 +72,13 @@ struct ContentView: View {
             }
             fullscreenController.onOcclusionChange = { [weak captureManager] occluded in
                 captureManager?.setWindowOccludedOrMinimized(occluded)
+            }
+            if let arguments = BenchmarkArguments(ProcessInfo.processInfo.arguments), !Self.didRunBenchmark {
+                Self.didRunBenchmark = true
+                // A test pattern needs neither a card nor camera access.
+                if arguments.pattern == nil { await captureManager.start() }
+                await captureManager.runBenchmarkFromCommandLine(arguments)
+                return
             }
             await captureManager.start()
             // First launch: open the setup guide once permissions have been answered.

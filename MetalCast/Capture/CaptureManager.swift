@@ -83,6 +83,7 @@ final class CaptureManager {
     /// Most recent capture problem, kept after recovery for troubleshooting.
     private(set) var lastCaptureIssue: String?
     private(set) var activeTestPattern: TestPattern?
+    let benchmark = BenchmarkRunner()
     private(set) var toastMessage: String?
     private(set) var cameraPermission: PermissionStatus = .unknown
     private(set) var microphonePermission: PermissionStatus = .unknown
@@ -356,6 +357,53 @@ final class CaptureManager {
         guard let sound = NSSound(named: "Glass")?.copy() as? NSSound else { return }
         sound.playbackDeviceIdentifier = selectedAudioOutputDeviceUID
         if !sound.play() { showToast("Could not play through \(selectedAudioOutputDeviceName)") }
+    }
+
+    // MARK: - Benchmark
+
+    func benchmarkEnvironment() -> BenchmarkReport.Environment {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return BenchmarkReport.Environment(
+            appVersion: "\(version) (\(build))",
+            macOS: ProcessInfo.processInfo.operatingSystemVersionString,
+            macModel: BenchmarkReport.macModel,
+            source: activeTestPattern.map { "Test pattern: \($0.rawValue)" } ?? selectedVideoDeviceName ?? "Unknown",
+            captureMode: activeFormatSummary,
+            inputColor: telemetry.inputColor.label,
+            displayRefreshHz: NSScreen.main?.maximumFramesPerSecond ?? 0,
+            frameGeneration: settings.frameGenEnabled
+                ? "\(settings.frameGenBackend.rawValue) \(settings.usesDisplayPacedFrameGen ? settings.frameGenTarget.rawValue : FrameGenTarget.double.rawValue)"
+                : "Off",
+            metalFXUpscaling: settings.metalFXUpscalingEnabled
+        )
+    }
+
+    /// Runs the `--benchmark` command-line mode, then quits.
+    func runBenchmarkFromCommandLine(_ arguments: BenchmarkArguments) async {
+        if let pattern = arguments.pattern { startTestPattern(pattern) }
+        for _ in 0..<100 where !isRunning || telemetry.inputFPS == 0 {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        benchmark.start(seconds: arguments.seconds, capture: self)
+        await benchmark.finish()
+        if let report = benchmark.report, let data = try? report.jsonData() {
+            if let output = arguments.output {
+                do {
+                    try data.write(to: URL(fileURLWithPath: output), options: .atomic)
+                } catch {
+                    FileHandle.standardError.write(Data("Could not write \(output): \(error.localizedDescription)\n".utf8))
+                }
+            } else {
+                FileHandle.standardOutput.write(data + Data("\n".utf8))
+            }
+        } else {
+            FileHandle.standardError.write(Data("\(benchmark.message ?? "Benchmark failed.")\n".utf8))
+        }
+        // Not a direct call: terminating inside a main-queue job would block the queue that the
+        // shutdown work in AppDelegate needs.
+        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
     }
 
     func selectAudioDevice(_ id: String?) {

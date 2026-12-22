@@ -22,6 +22,7 @@
 		6E6A5E35AC0B7EB3C9040023 /* ProfileTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0817F0729D276A3CEFB3BBF7 /* ProfileTransfer.swift */; };
 		6F2DC02C5386DD1733250FD3 /* HDRTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39B2175BCEAE344C33245B9C /* HDRTests.swift */; };
 		71A39454DE6F097414CC0429 /* MetalCast.icon in Resources */ = {isa = PBXBuildFile; fileRef = F64FBBA81B337135D4FE027F /* MetalCast.icon */; };
+		754CD9DD41A169EE1CAF64FE /* BenchmarkRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1785270A4E0C680B08F730 /* BenchmarkRunner.swift */; };
 		78F35D9408A144D9A640E724 /* HDRMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB81C3F4038A3B2BD6456E4E /* HDRMath.swift */; };
 		84DF7C416A9E5FB585B685B9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9FFAAB7BD4D59E84CAD4C472 /* Assets.xcassets */; };
 		8DCA120993F1E311C6B04DE0 /* CaptureReliabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E806FBE969F0E5ABB1F5FD40 /* CaptureReliabilityTests.swift */; };
@@ -33,6 +34,7 @@
 		B3A80A6A38E4B74E21939B90 /* CadenceDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = E23AA88A86769A7269AEAF20 /* CadenceDetector.swift */; };
 		BB193344EA37A7F51FD84EBD /* TelemetryHUDView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 517DBB1468DB225454C68398 /* TelemetryHUDView.swift */; };
 		BB1B9853CF67A9D4B10DC713 /* ProfileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1283E4D73F358FE9E1A6C242 /* ProfileStore.swift */; };
+		BE72FB032515C505A4A44CAE /* DiagnosticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6214C555C062544E68EF546 /* DiagnosticsView.swift */; };
 		C08C03276DE2FEF794C77E29 /* RenderSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6B29351F424525178DD5285 /* RenderSettings.swift */; };
 		C1A1FBBD4372B2CDE91BEBA3 /* UpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9CF35B44DDE5120342D75D4 /* UpdateChecker.swift */; };
 		D5287D6A41E7DA30160C4C2D /* PerformanceRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D45B4F069040DBB3EC7415D9 /* PerformanceRecorder.swift */; };
@@ -74,8 +76,10 @@
 		66D361A865C5B358A1CB99B6 /* BenchmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchmarkTests.swift; sourceTree = "<group>"; };
 		802C3CF80F84969280D0A166 /* CaptureManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureManager.swift; sourceTree = "<group>"; };
 		8613EF4AED92BA7BDDD271DC /* MetalVideoRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalVideoRenderer.swift; sourceTree = "<group>"; };
+		9B1785270A4E0C680B08F730 /* BenchmarkRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchmarkRunner.swift; sourceTree = "<group>"; };
 		9FFAAB7BD4D59E84CAD4C472 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A56F4A802483A7C4E201A30A /* CadenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CadenceTests.swift; sourceTree = "<group>"; };
+		A6214C555C062544E68EF546 /* DiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsView.swift; sourceTree = "<group>"; };
 		B60BCAB4FCBAECF929B43E7D /* CaptureRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureRecorder.swift; sourceTree = "<group>"; };
 		C0F3290C3FF5AC16253A31B2 /* MetalVideoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalVideoView.swift; sourceTree = "<group>"; };
 		C6B29351F424525178DD5285 /* RenderSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderSettings.swift; sourceTree = "<group>"; };
@@ -148,6 +152,7 @@
 		86ACAEBFAE6FE2A6F4BABB8E /* System */ = {
 			isa = PBXGroup;
 			children = (
+				9B1785270A4E0C680B08F730 /* BenchmarkRunner.swift */,
 				07F8EFB554ED5EB25736DC8E /* LaunchAtLoginManager.swift */,
 				D45B4F069040DBB3EC7415D9 /* PerformanceRecorder.swift */,
 				619449BDC9C9B46F3FBFA291 /* PowerAssertionManager.swift */,
@@ -189,6 +194,7 @@
 			isa = PBXGroup;
 			children = (
 				F99F5054719B5C26199BF0BD /* ContentView.swift */,
+				A6214C555C062544E68EF546 /* DiagnosticsView.swift */,
 				D82A441514F53CBCCB961C06 /* OnboardingView.swift */,
 				59152935B3591CF424835DFD /* SettingsPopoverView.swift */,
 				517DBB1468DB225454C68398 /* TelemetryHUDView.swift */,
@@ -316,6 +322,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				754CD9DD41A169EE1CAF64FE /* BenchmarkRunner.swift in Sources */,
 				5AEC1F7FBFEB46AB0185BA45 /* BorderlessFullscreenController.swift in Sources */,
 				B3A80A6A38E4B74E21939B90 /* CadenceDetector.swift in Sources */,
 				6B2FDF437B0B232B82FD9A12 /* CaptureManager.swift in Sources */,
@@ -325,6 +332,7 @@
 				E74E0E2AE7E1691023CE9D81 /* ContentView.swift in Sources */,
 				D6F89630CAF68BC8A3CE180E /* DelayedAudioEngine.swift in Sources */,
 				ABB31CAB243821FEFA33486E /* DeviceBlacklistStore.swift in Sources */,
+				BE72FB032515C505A4A44CAE /* DiagnosticsView.swift in Sources */,
 				EE3C8AACC761701F5D836D2B /* FrameGenerator.swift in Sources */,
 				78F35D9408A144D9A640E724 /* HDRMath.swift in Sources */,
 				A155B9BDED5270E96ED37330 /* LUTLoader.swift in Sources */,

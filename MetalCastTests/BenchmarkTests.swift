@@ -35,4 +35,37 @@ final class BenchmarkTests: XCTestCase {
         recorder.startRecording()
         XCTAssertTrue(recorder.stopRecording().samples.isEmpty)
     }
+
+    func testReportExport() throws {
+        let environment = BenchmarkReport.Environment(
+            appVersion: "1.1.4 (7)", macOS: "Version 26", macModel: "Mac14,9", source: "Card",
+            captureMode: "1920×1080 · 60 fps", inputColor: "8-bit SDR", displayRefreshHz: 120,
+            frameGeneration: "Off", metalFXUpscaling: true
+        )
+        let samples = [
+            PerformanceRecorder.Sample(stage: "gpu", ms: 1.5), .init(stage: "captureToDisplay", ms: 14)
+        ]
+        let report = BenchmarkReport(
+            date: Date(timeIntervalSince1970: 0), duration: 30, environment: environment,
+            recording: .init(samples: samples, capturedFrames: 1, droppedByCapture: 0, droppedByDisplay: 0)
+        )
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        XCTAssertEqual(try decoder.decode(BenchmarkReport.self, from: try report.jsonData()), report)
+        XCTAssertEqual(report.stagesMs["captureToDisplay"]?.p50, 14)
+
+        let lines = String(decoding: try BenchmarkReport.jsonLines(samples), as: UTF8.self).split(separator: "\n")
+        XCTAssertEqual(lines, [#"{"ms":1.5,"stage":"gpu"}"#, #"{"ms":14,"stage":"captureToDisplay"}"#])
+    }
+
+    func testCommandLineArguments() throws {
+        XCTAssertNil(BenchmarkArguments(["MetalCast"]))
+        let arguments = try XCTUnwrap(BenchmarkArguments(
+            ["MetalCast", "--benchmark", "10", "--output", "/tmp/r.json", "--test-pattern", "hdr10"]
+        ))
+        XCTAssertEqual(arguments.seconds, 10)
+        XCTAssertEqual(arguments.output, "/tmp/r.json")
+        XCTAssertEqual(arguments.pattern, .hdr10)
+        XCTAssertEqual(BenchmarkArguments(["MetalCast", "--benchmark"])?.seconds, 30)
+    }
 }
