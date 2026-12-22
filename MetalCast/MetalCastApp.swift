@@ -50,6 +50,7 @@ struct MetalCastApp: App {
                     Toggle("Resolution & Format", isOn: $hudSettings.showResolution)
                     Toggle("Pipeline Latency", isOn: $hudSettings.showLatency)
                     Toggle("GPU Frame Time", isOn: $hudSettings.showGPUTime)
+                    Toggle("Frame Pacing & Stutters", isOn: $hudSettings.showPacing)
                     Toggle("Frame-Time Graph", isOn: $hudSettings.showFrameTimeGraph)
                 }
 

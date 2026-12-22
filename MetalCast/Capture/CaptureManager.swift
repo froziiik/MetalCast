@@ -613,6 +613,10 @@ private final class CapturePipeline: NSObject,
 
     var onSessionStateChange: (@Sendable (Bool, String, String?) -> Void)?
 
+    private struct FrameState {
+        var clock: CMClock?
+    }
+    private let frameState = OSAllocatedUnfairLock<FrameState>(uncheckedState: FrameState())
     init(
         renderer: MetalVideoRenderer?,
         audioEngine: DelayedAudioEngine,
@@ -762,6 +766,8 @@ private final class CapturePipeline: NSObject,
             if !self.session.isRunning {
                 self.session.startRunning()
             }
+            let clock = self.session.synchronizationClock
+            self.frameState.withLockUnchecked { $0.clock = clock }
 
             self.onSessionStateChange?(self.session.isRunning, formatSummary, nil)
         }
@@ -774,7 +780,12 @@ private final class CapturePipeline: NSObject,
     ) {
         if output === videoOutput {
             guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-            renderer?.render(pixelBuffer: pixelBuffer)
+            let now = CACurrentMediaTime()
+            let clock = frameState.withLockUnchecked { $0.clock }
+            renderer?.render(
+                pixelBuffer: pixelBuffer,
+                captureTime: Self.hostTime(of: sampleBuffer, clock: clock, now: now)
+            )
             recorder.appendVideo(sampleBuffer: sampleBuffer)
         } else if output === audioOutput {
             audioEngine.enqueue(sampleBuffer: sampleBuffer)
@@ -838,5 +849,23 @@ private final class CapturePipeline: NSObject,
             if abs(lhs.maxFPS - rhs.maxFPS) > 0.5 { return lhs.maxFPS < rhs.maxFPS }
             return lhs.pixelFormatPriority < rhs.pixelFormatPriority
         }
+    }
+
+    func captureOutput(
+        _ output: AVCaptureOutput,
+        didDrop sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        guard output === videoOutput else { return }
+        renderer?.metrics.recordCaptureDrop()
+    }
+
+    /// Frame timestamp on the host clock, or nil if the card's clock gives an implausible value.
+    private static func hostTime(of sampleBuffer: CMSampleBuffer, clock: CMClock?, now: Double) -> Double? {
+        guard let clock else { return nil }
+        let host = CMSyncConvertTime(
+            CMSampleBufferGetPresentationTimeStamp(sampleBuffer), from: clock, to: CMClockGetHostTimeClock()
+        ).seconds
+        return host.isFinite && host <= now && now - host < 1 ? host : nil
     }
 }

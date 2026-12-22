@@ -9,7 +9,8 @@ struct TelemetryHUDView: View {
     let hudSettings: HUDSettings
 
     private var hasAnyMetricRow: Bool {
-        hudSettings.showFPS || hudSettings.showLatency || hudSettings.showGPUTime
+        hudSettings.showFPS || hudSettings.showLatency || hudSettings.showGPUTime ||
+            hudSettings.showPacing
     }
 
     var body: some View {
@@ -62,6 +63,13 @@ struct TelemetryHUDView: View {
                             label: "GPU",
                             value: String(format: "%.2f ms", telemetry.gpuTimeMs)
                         )
+                    }
+                    if hudSettings.showPacing {
+                        metricColumn(
+                            label: "PACING P95",
+                            value: String(format: "%.1f ms", telemetry.pacing.p95IntervalMs)
+                        )
+                        metricColumn(label: "STUTTERS", value: "\(telemetry.pacing.stutters)")
                     }
                 }
             }

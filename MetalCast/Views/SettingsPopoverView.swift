@@ -239,6 +239,7 @@ struct SettingsView: View {
                 Toggle("Resolution & Format", isOn: $hudSettings.showResolution)
                 Toggle("Pipeline Latency (ms)", isOn: $hudSettings.showLatency)
                 Toggle("GPU Frame Time (ms)", isOn: $hudSettings.showGPUTime)
+                Toggle("Frame Pacing & Stutters", isOn: $hudSettings.showPacing)
                 Toggle("Frame-Time Graph", isOn: $hudSettings.showFrameTimeGraph)
             }
             .disabled(!hudSettings.isVisible)

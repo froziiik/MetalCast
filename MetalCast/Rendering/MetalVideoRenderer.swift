@@ -15,6 +15,7 @@ struct TelemetrySnapshot: Sendable {
     var pauseReason: FrameGenPauseReason = .none
     var isMetalFXActive: Bool = false
     var frameTimesMs: [Double] = []
+    var pacing = PacingSummary()
 
     var isStaticScenePaused: Bool {
         pauseReason != .none
@@ -146,6 +147,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
     private let presentPipelineEDR: MTLRenderPipelineState
 
     private let frameGenerator: FrameGenerator?
+    let metrics = PerformanceRecorder()
 
     // Capture and display encode on one command queue. The lock also protects the
     // order of CPU submissions, so a newer capture cannot overwrite a pair mid-warp.
@@ -161,6 +163,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
         let rawSource: MTLTexture
         let pair: FrameGenerator.PreparedPair?
         let frameStart: CFAbsoluteTime
+        let timing: FrameTiming
     }
     private var pendingFrame: PendingFrame?
 
@@ -630,7 +633,8 @@ final class MetalVideoRenderer: @unchecked Sendable {
         }
     }
 
-    func render(pixelBuffer: CVPixelBuffer) {
+    /// `captureTime` is the frame's timestamp on the host clock, when the source provides one.
+    func render(pixelBuffer: CVPixelBuffer, captureTime: Double? = nil) {
         let arrival = CACurrentMediaTime()
         renderLock.lock()
         defer { renderLock.unlock() }
@@ -651,6 +655,8 @@ final class MetalVideoRenderer: @unchecked Sendable {
             lastFrameGenEnabled = settings.frameGenEnabled
             lastFrameGenBackend = settings.frameGenBackend
         }
+        let timing = FrameTiming(captured: captureTime ?? arrival, arrived: arrival)
+
         if paced, pacedIngestSlots.wait(timeout: .now()) != .success { return }
         var submitted = false
         defer {
@@ -720,7 +726,8 @@ final class MetalVideoRenderer: @unchecked Sendable {
             if paced, let frameGenerator {
                 let result = frameGenerator.encodePair(commandBuffer: ingestCmd, settings: settings)
                 pendingFrame = PendingFrame(
-                    source: currentTarget, rawSource: rawTexForSplit, pair: result.pair, frameStart: frameStart
+                    source: currentTarget, rawSource: rawTexForSplit, pair: result.pair, frameStart: frameStart,
+                    timing: timing
                 )
                 needsDisplayClear = false
                 ingestCmd.addCompletedHandler { [pacedIngestSlots] _ in pacedIngestSlots.signal() }
@@ -759,6 +766,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
                     source: presentTexA,
                     rawSource: rawTexForSplit,
                     settings: settings,
+                    timing: nil,
                     minimumDuration: settings.targetRefreshRate.frameIntervalSeconds
                 )
                 attachGPUCompletionTiming(commandBuffer: ingestCmd, frameStart: frameStart)
@@ -780,6 +788,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
                         source: presentTexB,
                         rawSource: rawTexForSplit,
                         settings: settings,
+                        timing: timing,
                         minimumDuration: minDuration
                     )
                     realCmd.commit()
@@ -805,6 +814,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
                     source: presentTex,
                     rawSource: rawTexForSplit,
                     settings: settings,
+                    timing: timing,
                     minimumDuration: settings.targetRefreshRate.frameIntervalSeconds
                 )
                 attachGPUCompletionTiming(commandBuffer: ingestCmd, frameStart: frameStart)
@@ -865,6 +875,8 @@ final class MetalVideoRenderer: @unchecked Sendable {
             drawable, commandBuffer: commandBuffer, topNotchFraction: layerState.topNotchFraction,
             source: presentTexture, rawSource: frame.rawSource, settings: settings
         ) else { return }
+        // Interpolated frames are not new content, so latency is measured on the real frame only.
+        metrics.track(drawable, timing: phase >= 1 ? frame.timing : nil)
         if phase >= 1 { pendingFrame = nil }
         attachGPUCompletionTiming(commandBuffer: commandBuffer, frameStart: frame.frameStart)
         commandBuffer.commit()
@@ -1136,6 +1148,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
         source: MTLTexture,
         rawSource: MTLTexture,
         settings: RenderSettings,
+        timing: FrameTiming?,
         minimumDuration: CFTimeInterval?
     ) {
         guard let drawable = metalLayer.nextDrawable(),
@@ -1143,6 +1156,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
                   drawable, commandBuffer: commandBuffer, topNotchFraction: topNotchFraction,
                   source: source, rawSource: rawSource, settings: settings
               ) else { return }
+        metrics.track(drawable, timing: timing)
 
         if let minimumDuration, minimumDuration > 0 {
             commandBuffer.present(drawable, afterMinimumDuration: minimumDuration)
@@ -1231,6 +1245,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
                 state.latestGPUTimeMs = gpuMs
                 state.latestLatencyMs = latencyMs
             }
+            self.metrics.recordGPU(milliseconds: gpuMs)
         }
     }
 
@@ -1240,6 +1255,8 @@ final class MetalVideoRenderer: @unchecked Sendable {
         pauseReason: FrameGenPauseReason,
         isMetalFXActive: Bool?
     ) {
+        metrics.recordEncode(milliseconds: (CFAbsoluteTimeGetCurrent() - frameStart) * 1000)
+        let pacing = metrics.pacingSummary()
         let snapshot: TelemetrySnapshot? = telemetryLock.withLock { state in
             let frameDeltaMs = (frameStart - state.lastInputTime) * 1000.0
             state.lastInputTime = frameStart
@@ -1273,7 +1290,8 @@ final class MetalVideoRenderer: @unchecked Sendable {
                 pipelineLatencyMs: state.latestLatencyMs,
                 pauseReason: state.pauseReason,
                 isMetalFXActive: state.isMetalFXActive,
-                frameTimesMs: state.recentFrameTimesMs
+                frameTimesMs: state.recentFrameTimesMs,
+                pacing: pacing
             )
         }
 

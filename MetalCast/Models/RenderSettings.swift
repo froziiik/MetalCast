@@ -277,7 +277,22 @@ struct HUDSettings: Codable, Equatable, Sendable {
     var showLatency: Bool = true
     var showGPUTime: Bool = false
     var showFrameTimeGraph: Bool = true
+    var showPacing: Bool = false
     var corner: HUDCorner = .topLeft
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        isVisible = try c.decodeIfPresent(Bool.self, forKey: .isVisible) ?? false
+        showFPS = try c.decodeIfPresent(Bool.self, forKey: .showFPS) ?? true
+        showResolution = try c.decodeIfPresent(Bool.self, forKey: .showResolution) ?? true
+        showLatency = try c.decodeIfPresent(Bool.self, forKey: .showLatency) ?? true
+        showGPUTime = try c.decodeIfPresent(Bool.self, forKey: .showGPUTime) ?? false
+        showFrameTimeGraph = try c.decodeIfPresent(Bool.self, forKey: .showFrameTimeGraph) ?? true
+        showPacing = try c.decodeIfPresent(Bool.self, forKey: .showPacing) ?? false
+        corner = try c.decodeIfPresent(HUDCorner.self, forKey: .corner) ?? .topLeft
+    }
 
     private static let storageKey = "com.metalcast.hudSettings.v1"
 
