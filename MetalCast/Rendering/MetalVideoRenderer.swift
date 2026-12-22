@@ -18,6 +18,7 @@ struct TelemetrySnapshot: Sendable {
     var inputColor = InputColorInfo()
     /// Detected or manually set game frame rate, when it differs from the capture rate.
     var gameFPS: Double?
+    var detectedLimitedRange = false
     var pacing = PacingSummary()
 
     var isStaticScenePaused: Bool {
@@ -178,6 +179,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
     private var lastFrameGenBackend = FrameGenBackend.metalWarp
     private var needsDisplayClear = false
     private var cadence = CadenceDetector()
+    private var rangeDetector = RGBRangeDetector()
     private var inputColor = InputColorInfo()
     private var latestColor = InputColorInfo()
 
@@ -720,6 +722,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
         defer { renderLock.unlock() }
         resetFrameHistory()
         cadence = CadenceDetector()
+        rangeDetector = RGBRangeDetector()
     }
 
     func setRenderingPaused(_ paused: Bool) {
@@ -802,6 +805,9 @@ final class MetalVideoRenderer: @unchecked Sendable {
             // Interpolating between two encodings would flash.
             resetFrameHistory()
             latestColor = inputColor
+        }
+        if settings.rgbRange == .auto, !inputColor.transfer.isHDR {
+            rangeDetector.observe(pixelBuffer)
         }
 
         if settings.frameGenEnabled, let signature = FrameSignature(pixelBuffer: pixelBuffer) {
@@ -1230,7 +1236,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
         var grading = ColorGradingUniforms(
             colorMatrix: Self.identityMatrix,
             offset: .zero,
-            isLimitedRGB: (!rawBypass && settings.rgbRange == .limited) ? 1.0 : 0.0,
+            isLimitedRGB: (!rawBypass && usesLimitedRange(settings)) ? 1.0 : 0.0,
             contrast: rawBypass ? 1.0 : settings.contrast,
             vibrance: rawBypass ? 0.0 : settings.vibrance,
             brightnessBoost: rawBypass ? 1.0 : settings.brightnessBoost
@@ -1497,6 +1503,14 @@ final class MetalVideoRenderer: @unchecked Sendable {
 
     // MARK: - Helpers & Telemetry
 
+    private func usesLimitedRange(_ settings: RenderSettings) -> Bool {
+        switch settings.rgbRange {
+        case .full: return false
+        case .limited: return true
+        case .auto: return rangeDetector.isLimited
+        }
+    }
+
     private func attachGPUCompletionTiming(commandBuffer: MTLCommandBuffer, frameStart: CFAbsoluteTime) {
         commandBuffer.addCompletedHandler { [weak self] buffer in
             guard let self else { return }
@@ -1519,6 +1533,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
         metrics.recordEncode(milliseconds: (CFAbsoluteTimeGetCurrent() - frameStart) * 1000)
         let gameFPS = cadenceFPS
         let color = inputColor
+        let limited = rangeDetector.isLimited
         let pacing = metrics.pacingSummary()
         let snapshot: TelemetrySnapshot? = telemetryLock.withLock { state in
             let frameDeltaMs = (frameStart - state.lastInputTime) * 1000.0
@@ -1558,6 +1573,7 @@ final class MetalVideoRenderer: @unchecked Sendable {
                 frameTimesMs: state.recentFrameTimesMs,
                 inputColor: color,
                 gameFPS: gameFPS,
+                detectedLimitedRange: limited,
                 pacing: pacing
             )
         }

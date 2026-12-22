@@ -3,6 +3,7 @@ import Foundation
 enum RGBRange: String, Codable, CaseIterable, Identifiable, Sendable {
     case full = "Full (0–255)"
     case limited = "Limited (16–235)"
+    case auto = "Auto-Detect"
 
     var id: String { rawValue }
 }

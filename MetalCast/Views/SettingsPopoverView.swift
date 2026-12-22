@@ -347,6 +347,10 @@ struct SettingsView: View {
                         Text(range.rawValue).tag(range)
                     }
                 }
+                if captureManager.settings.rgbRange == .auto {
+                    LabeledContent("Detected", value: captureManager.telemetry.detectedLimitedRange
+                        ? RGBRange.limited.rawValue : RGBRange.full.rawValue)
+                }
 
                 sliderRow(
                     title: "Contrast",
