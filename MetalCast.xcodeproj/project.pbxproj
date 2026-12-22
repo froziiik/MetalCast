@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		14B56B738A30093ECB852301 /* CadenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56F4A802483A7C4E201A30A /* CadenceTests.swift */; };
 		2A0EF8F4AD9B43DFB2CB8E0F /* PowerAssertionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 619449BDC9C9B46F3FBFA291 /* PowerAssertionManager.swift */; };
 		395C0C5B2CF52FAC4DB94B5B /* MetalCastTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E562812006112C2F67507979 /* MetalCastTests.swift */; };
 		5AEC1F7FBFEB46AB0185BA45 /* BorderlessFullscreenController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BB6A26716AE155C5F499142 /* BorderlessFullscreenController.swift */; };
@@ -57,6 +58,7 @@
 		802C3CF80F84969280D0A166 /* CaptureManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureManager.swift; sourceTree = "<group>"; };
 		8613EF4AED92BA7BDDD271DC /* MetalVideoRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalVideoRenderer.swift; sourceTree = "<group>"; };
 		9FFAAB7BD4D59E84CAD4C472 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A56F4A802483A7C4E201A30A /* CadenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CadenceTests.swift; sourceTree = "<group>"; };
 		B60BCAB4FCBAECF929B43E7D /* CaptureRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureRecorder.swift; sourceTree = "<group>"; };
 		C0F3290C3FF5AC16253A31B2 /* MetalVideoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalVideoView.swift; sourceTree = "<group>"; };
 		C6B29351F424525178DD5285 /* RenderSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderSettings.swift; sourceTree = "<group>"; };
@@ -85,6 +87,7 @@
 		59CC9AE9AD3D326D261C844F /* MetalCastTests */ = {
 			isa = PBXGroup;
 			children = (
+				A56F4A802483A7C4E201A30A /* CadenceTests.swift */,
 				E562812006112C2F67507979 /* MetalCastTests.swift */,
 			);
 			path = MetalCastTests;
@@ -304,6 +307,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				14B56B738A30093ECB852301 /* CadenceTests.swift in Sources */,
 				395C0C5B2CF52FAC4DB94B5B /* MetalCastTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

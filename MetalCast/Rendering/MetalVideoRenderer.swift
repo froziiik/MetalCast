@@ -27,10 +27,35 @@ struct FramePacing {
     private var pairStart: Double = 0
     private var nextPresentation: Double?
     private var hasMeasuredInterval = false
+    private var displayLead: Double?
+    /// Output slots already shown for the current capture pair.
+    private var shownSlots = 0
+
+    private var lastTarget: Double?
+    private var tickInterval: Double?
+
+    /// The rate the display link really runs at, which can be below the display's maximum.
+    var tickRate: Double? { tickInterval.map { 1 / $0 } }
+
+    /// Converts a display link's target time to the arrival clock. The target lies a fraction of a frame or
+    /// more in the future; comparing it with arrivals directly would skip the interpolated slots.
+    mutating func presentationTime(target: Double, now: Double) -> Double {
+        if let lastTarget, (0.001...0.1).contains(target - lastTarget) {
+            let delta = target - lastTarget
+            tickInterval = tickInterval.map { $0 + 0.1 * (delta - $0) } ?? delta
+        }
+        lastTarget = target
+        let lead = target - now
+        // Smoothed, because `now` carries callback jitter and the target does not.
+        let smoothed = displayLead.map { abs(lead - $0) > 0.05 ? lead : $0 + 0.05 * (lead - $0) } ?? lead
+        displayLead = smoothed
+        return target - smoothed
+    }
 
     /// Returns false when resuming after a gap, so the old capture frame isn't interpolated.
     mutating func recordArrival(at time: Double) -> Bool {
         defer { lastArrival = time }
+        shownSlots = 0
         guard let lastArrival, (0.001...0.25).contains(time - lastArrival) else {
             pairStart = time
             nextPresentation = nil
@@ -58,6 +83,12 @@ struct FramePacing {
         nextPresentation = deadline + nextSlot * interval
 
         guard interpolates, interval < inputInterval * 0.99 else { return 1 }
+        shownSlots += 1
+        // Whole multiples step evenly through the pair, wherever the display ticks fall within it.
+        let ratio = inputInterval / interval
+        if abs(ratio - ratio.rounded()) < 0.05 {
+            return Float(min(1, Double(shownSlots) / ratio.rounded()))
+        }
         // A fresh pair begins one output slot after its previous real frame.
         let progress = (time - pairStart + interval) / inputInterval
         return Float(min(1, max(0, progress)))
@@ -806,13 +837,16 @@ final class MetalVideoRenderer: @unchecked Sendable {
             return
         }
 
+        let presentationTime = framePacing.presentationTime(target: timestamp, now: CACurrentMediaTime())
+        // Asking for more frames than the link has ticks would drop the real ones.
+        let displayRate = min(displayRate, (framePacing.tickRate ?? displayRate) * 1.02)
         guard !pausedLock.withLock({ $0 }), let frame = pendingFrame else { return }
 
         let targetRate = settings.frameGenTarget.outputRate(
             inputRate: 1 / framePacing.inputInterval, displayRate: displayRate, refreshLock: settings.targetRefreshRate
         )
         guard let phase = framePacing.phase(
-            at: timestamp, outputRate: targetRate, displayRate: displayRate, interpolates: frame.pair != nil
+            at: presentationTime, outputRate: targetRate, displayRate: displayRate, interpolates: frame.pair != nil
         ), let commandBuffer = commandQueue.makeCommandBuffer() else { return }
 
         var source = frame.source

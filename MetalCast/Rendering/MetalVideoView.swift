@@ -90,6 +90,14 @@ final class MetalLayerHostView: NSView, @preconcurrency CAMetalDisplayLinkDelega
 
     func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
         guard let rate = window?.screen?.maximumFramesPerSecond, rate > 0 else { return }
+        // Pin the link to the display's full rate. With any slack, macOS slows it to match what was last
+        // presented, and the output can then never climb back. Checked here because the window can move
+        // to another screen.
+        if link.preferredFrameRateRange.minimum != Float(rate) {
+            link.preferredFrameRateRange = CAFrameRateRange(
+                minimum: Float(rate), maximum: Float(rate), preferred: Float(rate)
+            )
+        }
         renderer?.presentDisplayFrame(
             drawable: update.drawable,
             timestamp: update.targetTimestamp,
