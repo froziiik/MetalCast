@@ -635,7 +635,8 @@ final class CaptureManager {
         showToast("Screenshot copied to clipboard")
     }
 
-    func saveReplayClip(discordCompact: Bool? = nil) {
+    /// `copyToClipboard` also puts the finished file on the clipboard, ready to paste into Discord.
+    func saveReplayClip(discordCompact: Bool? = nil, copyToClipboard: Bool = false) {
         if !replayBufferEnabled {
             replayBufferEnabled = true
             showToast("Replay Buffer enabled — press ⌘R again once buffered")
@@ -646,7 +647,13 @@ final class CaptureManager {
         Task {
             do {
                 let url = try await recorder.saveReplayClip(discordCompact: compact)
-                showToast("Saved \(url.lastPathComponent)")
+                if copyToClipboard {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.writeObjects([url as NSURL])
+                    showToast("Clip copied — paste it into Discord")
+                } else {
+                    showToast("Saved \(url.lastPathComponent)")
+                }
             } catch {
                 showToast(error.localizedDescription)
             }

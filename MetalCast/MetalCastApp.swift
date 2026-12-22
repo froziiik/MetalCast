@@ -108,6 +108,11 @@ struct MetalCastApp: App {
                     captureManager.saveReplayClip(discordCompact: true)
                 }
 
+                Button("Copy Discord Clip") {
+                    captureManager.saveReplayClip(discordCompact: true, copyToClipboard: true)
+                }
+                .keyboardShortcut("r", modifiers: [.command, .control])
+
                 Toggle("30s Rolling Replay Buffer", isOn: $captureManager.replayBufferEnabled)
 
                 Divider()
@@ -229,6 +234,9 @@ struct MetalCastApp: App {
                 }
                 Button("Export Discord Clip (< 10 MB)") {
                     captureManager.saveReplayClip(discordCompact: true)
+                }
+                Button("Copy Discord Clip") {
+                    captureManager.saveReplayClip(discordCompact: true, copyToClipboard: true)
                 }
                 Divider()
                 sourceMenu
