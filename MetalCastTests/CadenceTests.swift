@@ -136,4 +136,19 @@ final class CadenceTests: XCTestCase {
         XCTAssertGreaterThan(pan.mean, 0.5)
         XCTAssertFalse(pan.isSceneCut)
     }
+
+    func testSignatureReadsRealPixelBuffers() throws {
+        for (pattern, tenBit) in [(TestPattern.thirtyInSixty, false), (.hdr10, true)] {
+            let pool = try XCTUnwrap(TestPatternSource.makePool(tenBit: tenBit))
+            func frame(_ index: Int) throws -> FrameSignature {
+                var buffer: CVPixelBuffer?
+                CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
+                let unwrapped = try XCTUnwrap(buffer)
+                TestPatternSource.draw(pattern, frame: index, into: unwrapped)
+                return try XCTUnwrap(FrameSignature(pixelBuffer: unwrapped))
+            }
+            XCTAssertEqual(try frame(1).difference(from: try frame(0)).isDuplicate, pattern == .thirtyInSixty)
+            XCTAssertFalse(try frame(2).difference(from: try frame(0)).isDuplicate)
+        }
+    }
 }

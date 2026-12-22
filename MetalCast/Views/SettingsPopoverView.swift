@@ -172,6 +172,27 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Test Pattern") {
+                Picker("Pattern", selection: Binding(
+                    get: { captureManager.activeTestPattern },
+                    set: { pattern in
+                        if let pattern {
+                            captureManager.startTestPattern(pattern)
+                        } else {
+                            captureManager.stopTestPattern()
+                        }
+                    }
+                )) {
+                    Text("Off").tag(TestPattern?.none)
+                    ForEach(TestPattern.allCases) { pattern in
+                        Text(pattern.rawValue).tag(Optional(pattern))
+                    }
+                }
+                Text("Replaces the capture card with a generated 1080p60 signal.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Blacklist Sources") {
                 if captureManager.videoDevices.isEmpty && captureManager.audioDevices.isEmpty {
                     Text("No active sources to blacklist.")
@@ -529,8 +550,13 @@ struct SettingsView: View {
                     }
                 }
 
-                Button("Refresh Output Devices") {
-                    captureManager.refreshAudioOutputDevices()
+                HStack {
+                    Button("Play Test Sound") {
+                        captureManager.playTestSound()
+                    }
+                    Button("Refresh Output Devices") {
+                        captureManager.refreshAudioOutputDevices()
+                    }
                 }
                 .controlSize(.small)
             }

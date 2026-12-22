@@ -119,6 +119,8 @@ struct MetalCastApp: App {
                 .keyboardShortcut("s", modifiers: [.command, .option])
                 .disabled(captureManager.switchableSources.count < 2)
 
+                testPatternMenu
+
                 Divider()
 
                 Button("Restart Capture Card") {
@@ -221,6 +223,7 @@ struct MetalCastApp: App {
                 }
                 Divider()
                 sourceMenu
+                testPatternMenu
                 Button("Restart Capture Card") {
                     captureManager.restartCaptureCard()
                 }
@@ -270,6 +273,20 @@ struct MetalCastApp: App {
             }
             if captureManager.videoDevices.isEmpty {
                 Text("No Sources Connected")
+            }
+        }
+    }
+
+    private var testPatternMenu: some View {
+        Menu("Test Pattern") {
+            Button(captureManager.activeTestPattern == nil ? "✓ Off" : "Off") {
+                captureManager.stopTestPattern()
+            }
+            Divider()
+            ForEach(TestPattern.allCases) { pattern in
+                Button(captureManager.activeTestPattern == pattern ? "✓ \(pattern.rawValue)" : pattern.rawValue) {
+                    captureManager.startTestPattern(pattern)
+                }
             }
         }
     }

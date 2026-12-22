@@ -268,6 +268,20 @@ struct OnboardingView: View {
             .padding(12)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
 
+            HStack(spacing: 10) {
+                Button(captureManager.activeTestPattern == nil ? "Show Test Pattern" : "Stop Test Pattern") {
+                    if captureManager.activeTestPattern == nil {
+                        captureManager.startTestPattern(.sdr60)
+                    } else {
+                        captureManager.stopTestPattern()
+                    }
+                }
+                .controlSize(.small)
+                Text("Checks the viewer window without a capture card.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Text("If you don't see a picture:")
                 .font(.headline)
 
@@ -339,8 +353,13 @@ struct OnboardingView: View {
                 }
             }
 
-            Button("Refresh Output Devices") {
-                captureManager.refreshAudioOutputDevices()
+            HStack {
+                Button("Play Test Sound") {
+                    captureManager.playTestSound()
+                }
+                Button("Refresh Output Devices") {
+                    captureManager.refreshAudioOutputDevices()
+                }
             }
             .controlSize(.small)
 

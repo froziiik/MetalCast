@@ -82,6 +82,7 @@ final class CaptureManager {
     private(set) var isSignalLost = false
     /// Most recent capture problem, kept after recovery for troubleshooting.
     private(set) var lastCaptureIssue: String?
+    private(set) var activeTestPattern: TestPattern?
     private(set) var toastMessage: String?
     private(set) var cameraPermission: PermissionStatus = .unknown
     private(set) var microphonePermission: PermissionStatus = .unknown
@@ -95,6 +96,7 @@ final class CaptureManager {
     private let modeStore = CaptureModeStore()
     private var watchdog = CaptureWatchdog()
     private var watchdogTask: Task<Void, Never>?
+    private var testPatternSource: TestPatternSource?
     private var isAppFocused = true
     private var isWindowOccluded = false
     private var recordingTimerTask: Task<Void, Never>?
@@ -126,7 +128,7 @@ final class CaptureManager {
             updateEffectiveRenderPause()
             // Forced HDR changes which formats automatic mode picks.
             if oldValue.hdrInputMode.prefersTenBit != settings.hdrInputMode.prefersTenBit,
-               isRunning, selectedCaptureMode == nil {
+               isRunning, activeTestPattern == nil, selectedCaptureMode == nil {
                 reconfigureSession()
             }
         }
@@ -183,7 +185,8 @@ final class CaptureManager {
 
         pipeline.onSessionStateChange = { [weak self] running, summary, error in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                // Late callbacks from a session that a test pattern replaced must not hide it.
+                guard let self, self.activeTestPattern == nil else { return }
                 self.isRunning = running
                 self.activeFormatSummary = summary
                 self.errorMessage = error
@@ -214,6 +217,7 @@ final class CaptureManager {
         notificationTasks.removeAll()
         watchdogTask?.cancel()
         watchdogTask = nil
+        endTestPattern()
         powerAssertion.setPreventDisplaySleep(false)
         recorder.setReplayBufferEnabled(false)
         pipeline.stop()
@@ -283,7 +287,7 @@ final class CaptureManager {
     }
 
     private func checkWatchdog() {
-        guard isRunning, selectedVideoDeviceID != nil else { return }
+        guard isRunning, activeTestPattern == nil, selectedVideoDeviceID != nil else { return }
         switch watchdog.evaluate(now: CACurrentMediaTime(), lastFrame: pipeline.lastFrameTime) {
         case .none:
             break
@@ -304,6 +308,54 @@ final class CaptureManager {
             isSignalLost = false
             showToast("Video restored")
         }
+    }
+
+    // MARK: - Test Pattern
+
+    func startTestPattern(_ pattern: TestPattern) {
+        testPatternSource?.stop()
+        activeTestPattern = pattern
+        pipeline.stop()
+        let source = testPatternSource ?? TestPatternSource { [weak renderer] buffer, time in
+            renderer?.render(pixelBuffer: buffer, captureTime: time)
+        }
+        testPatternSource = source
+        renderer?.setSourceIsBuiltInCamera(false)
+        Task {
+            // The pipeline clears the view as it stops; start only after that.
+            await pipeline.waitUntilIdle()
+            guard activeTestPattern == pattern else { return }
+            renderer?.resetSourceState()
+            source.start(pattern)
+            isRunning = true
+            isSignalLost = false
+            errorMessage = nil
+            activeFormatSummary = "Test Pattern · \(TestPatternSource.width)×\(TestPatternSource.height) · \(TestPatternSource.fps) fps"
+        }
+    }
+
+    func stopTestPattern() {
+        guard activeTestPattern != nil else { return }
+        endTestPattern()
+        reconfigureSession()
+    }
+
+    private func endTestPattern() {
+        guard activeTestPattern != nil else { return }
+        activeTestPattern = nil
+        testPatternSource?.stop()
+        renderer?.resetSourceState()
+        renderer?.clear()
+        isRunning = false
+        activeFormatSummary = ""
+        telemetry = TelemetrySnapshot()
+    }
+
+    /// Plays a system sound through the selected output to confirm the route.
+    func playTestSound() {
+        guard let sound = NSSound(named: "Glass")?.copy() as? NSSound else { return }
+        sound.playbackDeviceIdentifier = selectedAudioOutputDeviceUID
+        if !sound.play() { showToast("Could not play through \(selectedAudioOutputDeviceName)") }
     }
 
     func selectAudioDevice(_ id: String?) {
@@ -372,6 +424,10 @@ final class CaptureManager {
         } else {
             guard isRunning else {
                 showToast("Start a capture signal before recording")
+                return
+            }
+            guard activeTestPattern == nil else {
+                showToast("Test patterns can't be recorded")
                 return
             }
             recorder.startFullRecording()
@@ -574,6 +630,7 @@ final class CaptureManager {
     }
 
     func reconfigureSession(isRecovery: Bool = false) {
+        endTestPattern()
         guard cameraPermission == .authorized else { return }
         watchdog.sessionConfigured(
             at: CACurrentMediaTime(), manualMode: selectedCaptureMode != nil, isRecovery: isRecovery
@@ -706,6 +763,7 @@ final class CaptureManager {
                 // USB devices take a moment to re-enumerate after sleep.
                 try? await Task.sleep(for: .seconds(2))
                 guard !Task.isCancelled, let self else { break }
+                guard self.activeTestPattern == nil else { continue }
                 self.refreshDevices(autoSelect: self.selectedVideoDeviceID == nil)
                 self.reconfigureSession()
             }
@@ -804,6 +862,13 @@ private final class CapturePipeline: NSObject,
     deinit {
         if let runtimeErrorObserver {
             NotificationCenter.default.removeObserver(runtimeErrorObserver)
+        }
+    }
+
+    /// Resumes once all queued session work has run.
+    func waitUntilIdle() async {
+        await withCheckedContinuation { continuation in
+            sessionQueue.async { continuation.resume() }
         }
     }
 
