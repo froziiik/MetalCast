@@ -435,6 +435,9 @@ struct OnboardingView: View {
             }
             .frame(height: 6)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label == "L" ? "Left peak level" : "Right peak level")
+        .accessibilityValue("\(Int(level * 100)) percent")
     }
 
     private var finishStep: some View {

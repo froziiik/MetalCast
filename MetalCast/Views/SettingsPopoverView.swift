@@ -594,6 +594,8 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                     Slider(value: $captureManager.volume, in: 0...2)
+                        .accessibilityLabel("Volume")
+                        .accessibilityValue("\(Int((captureManager.volume * 100).rounded())) percent")
                         .disabled(captureManager.isMuted)
                     HStack(spacing: 6) {
                         Text("Above 100% uses the soft limiter to prevent clipping.")
@@ -637,6 +639,8 @@ struct SettingsView: View {
                             .contentTransition(.numericText())
                     }
                     Slider(value: $captureManager.settings.audioDelayMs, in: 0...250, step: 1)
+                        .accessibilityLabel("Audio delay")
+                        .accessibilityValue("\(Int(captureManager.settings.audioDelayMs.rounded())) milliseconds")
 
                     HStack(spacing: 8) {
                         Button("0 ms") { captureManager.settings.audioDelayMs = 0 }
@@ -679,6 +683,8 @@ struct SettingsView: View {
                             in: CustomEQ.minGainDb...CustomEQ.maxGainDb,
                             step: 0.5
                         )
+                        .accessibilityLabel("\(CustomEQ.label(for: index)) hertz")
+                        .accessibilityValue(String(format: "%+.1f decibels", captureManager.settings.customEQGains[index]))
                         .frame(width: 92)
                         .rotationEffect(.degrees(-90))
                         .frame(width: 24, height: 92)
@@ -722,6 +728,9 @@ struct SettingsView: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(
+                            captureManager.profileStore.activeProfileID == profile.id ? .isSelected : []
+                        )
 
                         if !profile.isBuiltIn {
                             Button {
@@ -731,6 +740,7 @@ struct SettingsView: View {
                                     .foregroundStyle(.secondary)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Delete \(profile.name)")
                         }
                     }
                 }
@@ -829,6 +839,8 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Slider(value: value, in: range)
+                .accessibilityLabel(title)
+                .accessibilityValue(valueText)
         }
     }
 
@@ -851,6 +863,9 @@ struct SettingsView: View {
             }
             .frame(height: 6)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label == "L" ? "Left peak level" : "Right peak level")
+        .accessibilityValue("\(Int(level * 100)) percent")
     }
 
     private func chooseCubeLUT() {

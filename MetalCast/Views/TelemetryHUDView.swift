@@ -83,10 +83,13 @@ struct TelemetryHUDView: View {
             if hudSettings.showFrameTimeGraph {
                 frameTimeGraph
                     .frame(width: 220, height: 32)
+                    .accessibilityHidden(true)
             }
         }
         .padding(12)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Performance HUD")
     }
 
     private func metricColumn(label: String, value: String) -> some View {

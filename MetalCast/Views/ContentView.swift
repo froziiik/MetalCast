@@ -55,9 +55,12 @@ struct ContentView: View {
                         .padding(.vertical, 8)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
                         .padding(.top, fullscreenController.isFullscreen ? 20 : 32)
+                        .accessibilityAddTraits(.updatesFrequently)
                     Spacer()
                 }
                 .transition(.opacity)
+                .onAppear { announce(toast) }
+                .onChange(of: toast) { _, message in announce(message) }
             }
         }
         .frame(minWidth: 640, minHeight: 360)
@@ -180,6 +183,11 @@ struct ContentView: View {
         }
     }
 
+    /// Toasts are visual only, so read them out for VoiceOver.
+    private func announce(_ message: String) {
+        AccessibilityNotification.Announcement(message).post()
+    }
+
     private var signalLostOverlay: some View {
         VStack(spacing: 12) {
             Image(systemName: "video.slash")
@@ -212,6 +220,7 @@ struct ContentView: View {
                 Image(systemName: "video.slash")
                     .font(.system(size: 32, weight: .light))
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 Text("Camera Access Required")
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(.primary)
@@ -231,6 +240,7 @@ struct ContentView: View {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 32, weight: .light))
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 Text("Capture Error")
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(.primary)
@@ -248,6 +258,7 @@ struct ContentView: View {
                 Image(systemName: "tv")
                     .font(.system(size: 32, weight: .light))
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 Text("No Capture Signal")
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(.primary)
